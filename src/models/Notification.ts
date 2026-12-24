@@ -2,6 +2,7 @@ import mongoose, { Document, Schema, Types, Model } from "mongoose";
 
 export const NOTIFICATION_TYPES = {
   // --- USER & AUTH ---
+  PASSWORD_RESET_REQUESTED: "PASSWORD_RESET_REQUESTED",
   USER_LOGIN: "USER_LOGIN",
   USER_LOGOUT: "USER_LOGOUT",
   USER_CREATED: "USER_CREATED",

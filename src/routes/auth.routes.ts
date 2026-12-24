@@ -1,5 +1,7 @@
 
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { requestPasswordResetController } from "../controllers/passwordReset.controller.js";
 import {
   loginController,
   logoutController,
@@ -23,6 +25,12 @@ router.post(
     return `User logged into system (${req.body?.email || "Unknown Email"})`;
   }),
   loginController,
+);
+
+router.post(
+  "/password-reset/request",
+  rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false }),
+  requestPasswordResetController,
 );
 
 // 2. Refresh Token (No tracking needed)
