@@ -33,10 +33,15 @@ export async function requestNineanceCall(config: Configuration, agentId: string
       validateStatus: () => true,
     },
   );
-  const callId = agentIdSchema.safeParse(response.data?.call_id);
+  // 9ance documents a 200 acknowledgement, but production may return a 202 call record.
+  const documentedAck = response.status === 200 && response.data?.success === true;
+  const acceptedCallRecord = response.status === 202 && response.data?.status === "initiated";
+  const callId = agentIdSchema.safeParse(
+    documentedAck ? response.data.call_id : acceptedCallRecord ? response.data.id : undefined,
+  );
   return {
     status: response.status === 200 && response.data?.success === false ? 400 : response.status,
-    callId: response.status === 200 && response.data?.success === true && callId.success ? callId.data : undefined,
+    callId: callId.success ? callId.data : undefined,
     diagnostics: {
       httpStatus: response.status,
       hasConfirmedSuccess: response.data?.success === true,

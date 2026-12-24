@@ -200,7 +200,7 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
     // A timeout is ambiguous, so this request ID must never be retried upstream.
   }
 
-  if (upstreamStatus !== 200 || (useNineance && !externalCallId)) {
+  if (useNineance ? !externalCallId : upstreamStatus !== 200) {
     const nineanceErrors: Record<number, [number, string, string]> = {
       400: [400, "NINEANCE_CALL_REJECTED", "9ance rejected the call. Check the destination and assigned agent."],
       401: [502, "NINEANCE_API_AUTH", "9ance rejected the API credentials. Contact your CRM administrator."],
