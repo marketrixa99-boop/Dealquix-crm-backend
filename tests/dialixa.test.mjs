@@ -296,3 +296,32 @@ test("browser audio only returns SIP config when provider and CRM agent identiti
   data.ws.url = "wss://other.example.test/ws";
   assert.equal(await getBrowserPhone(config), null);
 });
+
+test("username-password SIP lines are only issued for confirmed and uniquely mapped active agents", async (t) => {
+  const { getBrowserPhone, isBrowserPhoneAgent } = await import("../dist/services/nineance.service.js");
+  const agentId = randomUUID();
+  const otherId = randomUUID();
+  const key = "NINEANCE_SIP_USERNAME_PASSWORD_AGENT_IDS";
+  const previous = process.env[key];
+  process.env[key] = agentId;
+  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+
+  const row = { id: agentId, is_active: true, sip_username: "test-unique-line", sip_password_set: true };
+  const response = { results: [row, { ...row, id: otherId, sip_username: "other-line" }] };
+  const get = t.mock.method(axios, "get", async () => ({ data: response }));
+  assert.equal(isBrowserPhoneAgent(agentId), true);
+  assert.equal(isBrowserPhoneAgent(otherId), false);
+  const phone = await getBrowserPhone({ token: "test", agentId });
+  assert.equal(phone.username, "test-unique-line");
+  assert.equal(phone.password, phone.username);
+  assert.equal(get.mock.calls[0].arguments[0], "https://crmapi.9ance.com/api/telephony/agents/?page_size=100");
+
+  row.is_active = false;
+  assert.equal(await getBrowserPhone({ token: "test", agentId }), null);
+  row.is_active = true;
+  response.results[1].sip_username = row.sip_username;
+  assert.equal(await getBrowserPhone({ token: "test", agentId }), null);
+  response.results.pop();
+  row.sip_password_set = false;
+  assert.equal(await getBrowserPhone({ token: "test", agentId }), null);
+});
