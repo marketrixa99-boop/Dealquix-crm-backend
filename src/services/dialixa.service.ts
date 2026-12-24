@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getNineanceConfiguration, requestNineanceCall } from "./nineance.service.js";
 import { DialixaConfig, DialixaCallLock, DialixaRateBucket } from "../models/DialixaConfig.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
@@ -17,6 +18,14 @@ export async function getDialixaSession(userId: string) {
     DialixaConfig.findById("dialixa").lean(),
     User.findById(userId).select("dialixaExtension dialerEnabled isActive").lean(),
   ]);
+  if (process.env.DIALER_PROVIDER === "9ance") {
+    const nineance = getNineanceConfiguration(userId);
+    const extension = nineance?.agentId ? "Assigned" : null;
+    return {
+      provider: "9ance", configured: !!nineance, enabled: !!nineance, extension,
+      canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS,
+    };
+  }
   const configured = !!(config?.apiBaseUrl && config?.keyConfigured);
   const enabled = !!config?.enabled;
   const extension = agent?.dialixaExtension || null;
@@ -24,16 +33,18 @@ export async function getDialixaSession(userId: string) {
   return { provider: "dialixa", configured, enabled, extension, canCall, cooldownSeconds: CALL_COOLDOWN_SECONDS };
 }
 
-function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string }) {
+function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string; provider?: string }) {
   if (log.callStatus === "requested") return {
     accepted: true, status: "requested", number: log.toNumber,
-    message: "Call request sent. Answer your Dialixa softphone to dial the customer.",
+    message: log.provider === "9ance"
+      ? "Call request sent to 9ance. Check your agent phone."
+      : "Call request sent. Answer your Dialixa softphone to dial the customer.",
     cooldownSeconds: CALL_COOLDOWN_SECONDS,
   };
   throw new AppError(
     log.callStatus === "failed"
       ? "This call request was rejected. Check the previous error before submitting a new request."
-      : "This request may already have reached Dialixa. Check your softphone before making another request.",
+      : "This request may already have reached the calling provider. Check your softphone before making another request.",
     409, log.requestErrorCode || "CALL_REQUEST_ALREADY_SUBMITTED",
   );
 }
@@ -62,7 +73,7 @@ async function reserveRateSlot() {
     );
   } catch (error) {
     if (!duplicateKey(error)) throw error;
-    throw new AppError("Dialixa's 60 requests per minute limit has been reached. Try again shortly.", 429, "DIALIXA_RATE_LIMIT");
+    throw new AppError("The CRM's 60 requests per minute limit has been reached. Try again shortly.", 429, "DIALIXA_RATE_LIMIT");
   }
 }
 
@@ -105,32 +116,45 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
     return replay(existing);
   }
 
+  const useNineance = process.env.DIALER_PROVIDER === "9ance";
+  const nineance = useNineance ? getNineanceConfiguration(user.id) : null;
+  if (useNineance && !nineance) {
+    throw new AppError("9ance API settings are missing or invalid. Contact your CRM administrator.", 503, "NINEANCE_NOT_CONFIGURED");
+  }
   const [config, agent] = await Promise.all([
-    DialixaConfig.findById("dialixa").select("+apiKeyEncrypted").lean(),
+    useNineance ? null : DialixaConfig.findById("dialixa").select("+apiKeyEncrypted").lean(),
     User.findById(user.id).select("dialixaExtension dialerEnabled isActive").lean(),
   ]);
-  if (!config?.enabled || !config.apiBaseUrl || !config.apiKeyEncrypted) {
+  if (!useNineance && (!config?.enabled || !config.apiBaseUrl || !config.apiKeyEncrypted)) {
     throw new AppError("Dialixa has not been enabled by Head. Complete Dialer setup first.", 503, "DIALIXA_NOT_CONFIGURED");
   }
-  if (!agent?.isActive || !agent.dialerEnabled || !agent.dialixaExtension) {
-    throw new AppError("Your Dialixa extension is not enabled. Contact Head or Admin.", 403, "DIALIXA_AGENT_DISABLED");
+  const agentLine = useNineance ? nineance?.agentId : agent?.dialixaExtension;
+  if (!agent?.isActive || (!useNineance && !agent.dialerEnabled) || !agentLine) {
+    throw new AppError(
+      useNineance ? "Your 9ance agent mapping or calling access is missing. Contact Head or Admin."
+        : "Your Dialixa extension is not enabled. Contact Head or Admin.",
+      403, useNineance ? "NINEANCE_AGENT_DISABLED" : "DIALIXA_AGENT_DISABLED",
+    );
   }
 
-  let apiKey: string;
-  let apiBaseUrl: string;
+  let apiKey = "";
+  let apiBaseUrl = "";
   try {
-    apiBaseUrl = validateDialixaBaseUrl(config.apiBaseUrl);
-    apiKey = decryptSecret(config.apiKeyEncrypted);
+    if (config?.apiBaseUrl && config.apiKeyEncrypted) {
+      apiBaseUrl = validateDialixaBaseUrl(config.apiBaseUrl);
+      apiKey = decryptSecret(config.apiKeyEncrypted);
+    }
   } catch {
     throw new AppError("The saved Dialixa configuration cannot be used. Ask Head to save the API settings again.", 503, "DIALIXA_CONFIG_ERROR");
   }
 
+  const provider = useNineance ? "9ance" : "dialixa";
   await acquireAgentLock(user.id);
   try {
     await CallLog.create({
       callId, caller: user.id, lead: lead?._id,
       branch: lead?.branch || user.branches[0],
-      provider: "dialixa", fromNumber: agent.dialixaExtension,
+      provider, fromNumber: useNineance ? "" : agentLine,
       toNumber: number, callStatus: "requesting", duration: 0,
     });
   } catch (error) {
@@ -147,28 +171,41 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
   }
 
   let upstreamStatus: number | undefined;
+  let externalCallId: string | undefined;
   try {
-    const response = await axios.post(`${apiBaseUrl}/api/v1/public/click-to-call`, {
-      extension: agent.dialixaExtension, number,
-      ...((lead?.name || input.contactName) ? { contactName: lead?.name || input.contactName } : {}),
-    }, {
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
-      timeout: 15000,
-      maxRedirects: 0,
-      maxContentLength: 65536,
-      validateStatus: () => true,
-    });
-    upstreamStatus = response.status;
+    if (nineance) {
+      const result = await requestNineanceCall(nineance, agentLine, number);
+      upstreamStatus = result.status;
+      externalCallId = result.callId;
+    } else {
+      const response = await axios.post(`${apiBaseUrl}/api/v1/public/click-to-call`, {
+        extension: agentLine, number,
+        ...((lead?.name || input.contactName) ? { contactName: lead?.name || input.contactName } : {}),
+      }, {
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        timeout: 15000,
+        maxRedirects: 0,
+        maxContentLength: 65536,
+        validateStatus: () => true,
+      });
+      upstreamStatus = response.status;
+    }
   } catch {
     // Do not log/return Axios errors: they contain the secret request header.
     // A timeout is ambiguous, so this request ID must never be retried upstream.
   }
 
-  if (upstreamStatus !== 200) {
-    const known = upstreamStatus ? upstreamErrors[upstreamStatus] : undefined;
+  if (upstreamStatus !== 200 || (useNineance && !externalCallId)) {
+    const nineanceErrors: Record<number, [number, string, string]> = {
+      400: [400, "NINEANCE_CALL_REJECTED", "9ance rejected the call. Check the destination and assigned agent."],
+      401: [502, "NINEANCE_API_AUTH", "9ance rejected the API credentials. Contact your CRM administrator."],
+      403: [403, "NINEANCE_API_ACCESS", "9ance denied API access. Check the account and agent permissions."],
+      429: [429, "NINEANCE_RATE_LIMIT", "9ance is limiting requests. Try again later."],
+    };
+    const known = upstreamStatus ? (useNineance ? nineanceErrors : upstreamErrors)[upstreamStatus] : undefined;
     const [httpStatus, code, message] = known || [
-      504, "DIALIXA_OUTCOME_UNKNOWN",
-      "Dialixa did not confirm the request. It may still ring your softphone. Check Dialixa before placing another call.",
+      504, useNineance ? "NINEANCE_OUTCOME_UNKNOWN" : "DIALIXA_OUTCOME_UNKNOWN",
+      "The calling provider did not confirm the request. Check your agent phone before placing another call.",
     ];
     await CallLog.updateOne({ callId }, { $set: {
       callStatus: known ? "failed" : "unknown", requestErrorCode: code,
@@ -177,8 +214,8 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
     throw new AppError(message, httpStatus, code);
   }
 
-  // Acceptance only: no invented answer state, duration, recording or provider call ID.
+  // Acceptance only: no invented answer state, duration, recording or provider answer status.
   // If this DB write fails, the existing "requesting" row still prevents a duplicate.
-  await CallLog.updateOne({ callId }, { $set: { callStatus: "requested" } });
-  return replay({ callStatus: "requested", toNumber: number });
+  await CallLog.updateOne({ callId }, { $set: { callStatus: "requested", ...(externalCallId && { externalCallId }) } });
+  return replay({ callStatus: "requested", toNumber: number, provider });
 }
