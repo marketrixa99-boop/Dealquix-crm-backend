@@ -257,3 +257,20 @@ test("9ance sends the assigned agent UUID, stores the provider call ID and avoid
   });
   assert.equal(outbound.mock.callCount(), 3);
 });
+
+test("live 9ance timing starts on answer and records talk time separately from ring time", async () => {
+  const { getNineanceStatusUpdate } = await import("../dist/controllers/liveCall.controller.js");
+  const answer = "2026-12-24T08:00:20Z";
+  const end = "2026-12-24T08:01:05Z";
+  assert.deepEqual(getNineanceStatusUpdate({ status: "initiated" }), {});
+  assert.deepEqual(getNineanceStatusUpdate({ status: "ringing", duration_secs: 19 }), { callStatus: "started" });
+  assert.deepEqual(getNineanceStatusUpdate({ status: "answered", answered_at: answer }), {
+    callStatus: "answered", answeredAt: new Date(answer),
+  });
+  assert.deepEqual(getNineanceStatusUpdate({ status: "answered", answered_at: answer, ended_at: end }), {
+    callStatus: "ended", answeredAt: new Date(answer), endedAt: new Date(end), duration: 45,
+  });
+  assert.deepEqual(getNineanceStatusUpdate({ status: "no_answer", ended_at: end, duration_secs: 30 }), {
+    callStatus: "missed", endedAt: new Date(end), duration: 0,
+  });
+});

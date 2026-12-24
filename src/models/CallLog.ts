@@ -10,6 +10,9 @@ export interface ICallLog extends Document {
   callStatus: "started" | "answered" | "ended" | "missed" | "rejected" | "failed" | "requesting" | "requested" | "unknown";
   provider?: "stringee" | "dialixa" | "9ance";
   externalCallId?: string;
+  providerCallId?: string;
+  answeredAt?: Date;
+  endedAt?: Date;
   requestErrorCode?: string;
   duration: number;
   recordingUrl?: string;
@@ -34,6 +37,9 @@ const callLogSchema = new Schema<ICallLog>(
     recordingUrl: { type: String, default: "" },
     provider: { type: String, enum: ["stringee", "dialixa", "9ance"], default: "stringee" },
     externalCallId: { type: String },
+    providerCallId: { type: String },
+    answeredAt: { type: Date },
+    endedAt: { type: Date },
     requestErrorCode: { type: String },
   },
   { timestamps: true }

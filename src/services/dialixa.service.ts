@@ -172,12 +172,14 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
 
   let upstreamStatus: number | undefined;
   let externalCallId: string | undefined;
+  let providerCallId: string | undefined;
   try {
     if (nineance) {
       const result = await requestNineanceCall(nineance, agentLine, number);
       upstreamStatus = result.diagnostics.rateLimited ? 429 : result.status;
       if (!result.callId) console.warn("9ance click-to-call response not accepted", result.diagnostics);
       externalCallId = result.callId;
+      providerCallId = result.providerCallId;
     } else {
       const response = await axios.post(`${apiBaseUrl}/api/v1/public/click-to-call`, {
         extension: agentLine, number,
@@ -222,6 +224,6 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
 
   // Acceptance only: no invented answer state, duration, recording or provider answer status.
   // If this DB write fails, the existing "requesting" row still prevents a duplicate.
-  await CallLog.updateOne({ callId }, { $set: { callStatus: "requested", ...(externalCallId && { externalCallId }) } });
+  await CallLog.updateOne({ callId }, { $set: { callStatus: "requested", ...(externalCallId && { externalCallId }), ...(providerCallId && { providerCallId }) } });
   return replay({ callStatus: "requested", toNumber: number, provider });
 }

@@ -6,6 +6,8 @@ import { PERMISSIONS } from "../constants/permissions.js";
 import { getLeadCallHistoryController, getCallLogs, getCallLogById, proxyRecordingAudio } from "../controllers/dialerController.js";
 import { getSession, getSettings, updateSettings, getAgents, updateAgent, clickToCall } from "../controllers/dialixa.controller.js";
 
+import { getCurrentLiveCall } from "../controllers/liveCall.controller.js";
+
 const router = Router();
 
 // Retire the old provider's call initiation/webhooks; history stays read-only.
@@ -16,6 +18,7 @@ router.get("/recording-proxy", proxyRecordingAudio);
 
 router.use(authenticate);
 router.get("/session", authorize(PERMISSIONS.CALL_INITIATE), getSession);
+router.get("/live-call", authorize(PERMISSIONS.CALL_INITIATE), getCurrentLiveCall);
 router.post("/click-to-call", authorize(PERMISSIONS.CALL_INITIATE), clickToCall);
 
 router.get("/settings", authorize(PERMISSIONS.INTEGRATION_VIEW), getSettings);
