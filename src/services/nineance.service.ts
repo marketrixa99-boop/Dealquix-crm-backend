@@ -102,3 +102,36 @@ export async function findNineanceCall(config: Configuration, externalCallId: st
   if (results.some((result) => result.status === "rejected")) throw new Error("9ance call feed unavailable");
   return undefined;
 }
+
+export function isBrowserPhoneAgent(agentId?: string) {
+  return Boolean(agentId && agentId === process.env.NINEANCE_BROWSER_AGENT_ID?.trim());
+}
+
+const browserDialerConfig = z.object({
+  ready: z.literal(true),
+  mode: z.literal("sip"),
+  agent: z.object({ id: z.uuid() }),
+  sip: z.object({
+    username: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/),
+    password: z.string().min(1).max(512),
+    server: z.literal("sip.rpdigitalphone.com"),
+  }),
+  ws: z.object({ url: z.literal("wss://sip.rpdigitalphone.com:5000/ws") }),
+});
+
+export async function getBrowserPhone(config: Configuration) {
+  const response = await axios.get("https://crmapi.9ance.com/api/telephony/dialer/config/", {
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      ...(config.serviceToken && { "X-Service-Token": config.serviceToken }),
+    },
+    timeout: 8000,
+    maxRedirects: 0,
+    maxContentLength: 65536,
+  });
+  const parsed = browserDialerConfig.safeParse(response.data);
+  if (!parsed.success || parsed.data.agent.id !== config.agentId) return null;
+
+  const { sip, ws } = parsed.data;
+  return { username: sip.username, password: sip.password, aor: `sip:${sip.username}@${sip.server}`, websocket: ws.url };
+}

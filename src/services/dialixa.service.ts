@@ -1,5 +1,5 @@
 import axios from "axios";
-import { getNineanceConfiguration, requestNineanceCall } from "./nineance.service.js";
+import { getNineanceConfiguration, isBrowserPhoneAgent, requestNineanceCall } from "./nineance.service.js";
 import { DialixaConfig, DialixaCallLock, DialixaRateBucket } from "../models/DialixaConfig.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
@@ -23,6 +23,7 @@ export async function getDialixaSession(userId: string) {
     const extension = nineance?.agentId ? "Assigned" : null;
     return {
       provider: "9ance", configured: !!nineance, enabled: !!nineance, extension,
+      browserPhone: isBrowserPhoneAgent(nineance?.agentId) && !!agent?.isActive,
       canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS,
     };
   }
