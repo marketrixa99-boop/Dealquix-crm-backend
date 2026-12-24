@@ -37,5 +37,12 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   return {
     status: response.status === 200 && response.data?.success === false ? 400 : response.status,
     callId: response.status === 200 && response.data?.success === true && callId.success ? callId.data : undefined,
+    diagnostics: {
+      httpStatus: response.status,
+      hasConfirmedSuccess: response.data?.success === true,
+      hasExplicitFailure: response.data?.success === false,
+      hasValidCallId: callId.success,
+      rateLimited: response.status === 503 && response.data?.provider_error === "rate_limited",
+    },
   };
 }

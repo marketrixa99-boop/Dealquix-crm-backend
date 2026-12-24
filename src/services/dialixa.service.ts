@@ -175,7 +175,8 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
   try {
     if (nineance) {
       const result = await requestNineanceCall(nineance, agentLine, number);
-      upstreamStatus = result.status;
+      upstreamStatus = result.diagnostics.rateLimited ? 429 : result.status;
+      if (!result.callId) console.warn("9ance click-to-call response not accepted", result.diagnostics);
       externalCallId = result.callId;
     } else {
       const response = await axios.post(`${apiBaseUrl}/api/v1/public/click-to-call`, {
@@ -190,7 +191,11 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
       });
       upstreamStatus = response.status;
     }
-  } catch {
+  } catch (error) {
+    if (useNineance) {
+      const timeout = axios.isAxiosError(error) && ["ECONNABORTED", "ETIMEDOUT"].includes(error.code || "");
+      console.warn("9ance click-to-call transport failure", { timeout });
+    }
     // Do not log/return Axios errors: they contain the secret request header.
     // A timeout is ambiguous, so this request ID must never be retried upstream.
   }
@@ -200,6 +205,7 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
       400: [400, "NINEANCE_CALL_REJECTED", "9ance rejected the call. Check the destination and assigned agent."],
       401: [502, "NINEANCE_API_AUTH", "9ance rejected the API credentials. Contact your CRM administrator."],
       403: [403, "NINEANCE_API_ACCESS", "9ance denied API access. Check the account and agent permissions."],
+      404: [404, "NINEANCE_AGENT_OR_CONFIG_MISSING", "9ance could not find the mapped agent or telephony account. Contact your CRM administrator."],
       429: [429, "NINEANCE_RATE_LIMIT", "9ance is limiting requests. Try again later."],
     };
     const known = upstreamStatus ? (useNineance ? nineanceErrors : upstreamErrors)[upstreamStatus] : undefined;
