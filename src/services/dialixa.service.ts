@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getIndiaVoiceConfiguration, requestIndiaVoiceCall } from "./indiaVoice.service.js";
 import { DialixaConfig, DialixaCallLock, DialixaRateBucket } from "../models/DialixaConfig.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
@@ -17,6 +18,14 @@ export async function getDialixaSession(userId: string) {
     DialixaConfig.findById("dialixa").lean(),
     User.findById(userId).select("dialixaExtension dialerEnabled isActive").lean(),
   ]);
+  if (process.env.DIALER_PROVIDER === "indiavoice") {
+    const indiaVoice = getIndiaVoiceConfiguration(userId);
+    const extension = indiaVoice?.agent?.deskphone || indiaVoice?.agent?.number || null;
+    return {
+      provider: "indiavoice", configured: !!indiaVoice, enabled: !!indiaVoice, extension,
+      canCall: !!(extension && agent?.isActive && agent.dialerEnabled), cooldownSeconds: CALL_COOLDOWN_SECONDS,
+    };
+  }
   const configured = !!(config?.apiBaseUrl && config?.keyConfigured);
   const enabled = !!config?.enabled;
   const extension = agent?.dialixaExtension || null;
@@ -24,16 +33,18 @@ export async function getDialixaSession(userId: string) {
   return { provider: "dialixa", configured, enabled, extension, canCall, cooldownSeconds: CALL_COOLDOWN_SECONDS };
 }
 
-function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string }) {
+function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string; provider?: string }) {
   if (log.callStatus === "requested") return {
     accepted: true, status: "requested", number: log.toNumber,
-    message: "Call request sent. Answer your Dialixa softphone to dial the customer.",
+    message: log.provider === "indiavoice"
+      ? "Call request sent to IndiaVoice. Check your agent phone."
+      : "Call request sent. Answer your Dialixa softphone to dial the customer.",
     cooldownSeconds: CALL_COOLDOWN_SECONDS,
   };
   throw new AppError(
     log.callStatus === "failed"
       ? "This call request was rejected. Check the previous error before submitting a new request."
-      : "This request may already have reached Dialixa. Check your softphone before making another request.",
+      : "This request may already have reached the calling provider. Check your softphone before making another request.",
     409, log.requestErrorCode || "CALL_REQUEST_ALREADY_SUBMITTED",
   );
 }
@@ -105,32 +116,45 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
     return replay(existing);
   }
 
+  const useIndiaVoice = process.env.DIALER_PROVIDER === "indiavoice";
+  const indiaVoice = useIndiaVoice ? getIndiaVoiceConfiguration(user.id) : null;
+  if (useIndiaVoice && !indiaVoice) {
+    throw new AppError("IndiaVoice API settings are missing or invalid. Contact your CRM administrator.", 503, "INDIAVOICE_NOT_CONFIGURED");
+  }
   const [config, agent] = await Promise.all([
-    DialixaConfig.findById("dialixa").select("+apiKeyEncrypted").lean(),
+    useIndiaVoice ? null : DialixaConfig.findById("dialixa").select("+apiKeyEncrypted").lean(),
     User.findById(user.id).select("dialixaExtension dialerEnabled isActive").lean(),
   ]);
-  if (!config?.enabled || !config.apiBaseUrl || !config.apiKeyEncrypted) {
+  if (!useIndiaVoice && (!config?.enabled || !config.apiBaseUrl || !config.apiKeyEncrypted)) {
     throw new AppError("Dialixa has not been enabled by Head. Complete Dialer setup first.", 503, "DIALIXA_NOT_CONFIGURED");
   }
-  if (!agent?.isActive || !agent.dialerEnabled || !agent.dialixaExtension) {
-    throw new AppError("Your Dialixa extension is not enabled. Contact Head or Admin.", 403, "DIALIXA_AGENT_DISABLED");
+  const agentNumber = useIndiaVoice ? indiaVoice?.agent?.number : agent?.dialixaExtension;
+  if (!agent?.isActive || !agent.dialerEnabled || !agentNumber) {
+    throw new AppError(
+      useIndiaVoice ? "Your IndiaVoice agent mapping or calling access is missing. Contact Head or Admin."
+        : "Your Dialixa extension is not enabled. Contact Head or Admin.",
+      403, useIndiaVoice ? "INDIAVOICE_AGENT_DISABLED" : "DIALIXA_AGENT_DISABLED",
+    );
   }
 
-  let apiKey: string;
-  let apiBaseUrl: string;
+  let apiKey = "";
+  let apiBaseUrl = "";
   try {
-    apiBaseUrl = validateDialixaBaseUrl(config.apiBaseUrl);
-    apiKey = decryptSecret(config.apiKeyEncrypted);
+    if (config?.apiBaseUrl && config.apiKeyEncrypted) {
+      apiBaseUrl = validateDialixaBaseUrl(config.apiBaseUrl);
+      apiKey = decryptSecret(config.apiKeyEncrypted);
+    }
   } catch {
     throw new AppError("The saved Dialixa configuration cannot be used. Ask Head to save the API settings again.", 503, "DIALIXA_CONFIG_ERROR");
   }
 
+  const provider = useIndiaVoice ? "indiavoice" : "dialixa";
   await acquireAgentLock(user.id);
   try {
     await CallLog.create({
       callId, caller: user.id, lead: lead?._id,
       branch: lead?.branch || user.branches[0],
-      provider: "dialixa", fromNumber: agent.dialixaExtension,
+      provider, fromNumber: agentNumber,
       toNumber: number, callStatus: "requesting", duration: 0,
     });
   } catch (error) {
@@ -148,27 +172,37 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
 
   let upstreamStatus: number | undefined;
   try {
-    const response = await axios.post(`${apiBaseUrl}/api/v1/public/click-to-call`, {
-      extension: agent.dialixaExtension, number,
-      ...((lead?.name || input.contactName) ? { contactName: lead?.name || input.contactName } : {}),
-    }, {
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
-      timeout: 15000,
-      maxRedirects: 0,
-      maxContentLength: 65536,
-      validateStatus: () => true,
-    });
-    upstreamStatus = response.status;
+    if (indiaVoice) {
+      upstreamStatus = await requestIndiaVoiceCall(indiaVoice, number);
+    } else {
+      const response = await axios.post(`${apiBaseUrl}/api/v1/public/click-to-call`, {
+        extension: agentNumber, number,
+        ...((lead?.name || input.contactName) ? { contactName: lead?.name || input.contactName } : {}),
+      }, {
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        timeout: 15000,
+        maxRedirects: 0,
+        maxContentLength: 65536,
+        validateStatus: () => true,
+      });
+      upstreamStatus = response.status;
+    }
   } catch {
     // Do not log/return Axios errors: they contain the secret request header.
     // A timeout is ambiguous, so this request ID must never be retried upstream.
   }
 
   if (upstreamStatus !== 200) {
-    const known = upstreamStatus ? upstreamErrors[upstreamStatus] : undefined;
+    const indiaVoiceErrors: Record<number, [number, string, string]> = {
+      400: [400, "INDIAVOICE_CALL_REJECTED", "IndiaVoice rejected the call. Check the destination and assigned agent."],
+      401: [502, "INDIAVOICE_API_AUTH", "IndiaVoice rejected the API credentials. Contact your CRM administrator."],
+      403: [403, "INDIAVOICE_API_ACCESS", "IndiaVoice denied API access. Check the account and agent permissions."],
+      429: [429, "INDIAVOICE_RATE_LIMIT", "IndiaVoice is limiting requests. Try again later."],
+    };
+    const known = upstreamStatus ? (useIndiaVoice ? indiaVoiceErrors : upstreamErrors)[upstreamStatus] : undefined;
     const [httpStatus, code, message] = known || [
-      504, "DIALIXA_OUTCOME_UNKNOWN",
-      "Dialixa did not confirm the request. It may still ring your softphone. Check Dialixa before placing another call.",
+      504, useIndiaVoice ? "INDIAVOICE_OUTCOME_UNKNOWN" : "DIALIXA_OUTCOME_UNKNOWN",
+      "The calling provider did not confirm the request. Check your agent phone before placing another call.",
     ];
     await CallLog.updateOne({ callId }, { $set: {
       callStatus: known ? "failed" : "unknown", requestErrorCode: code,
@@ -180,5 +214,5 @@ export async function startDialixaCall(user: AuthenticatedUser, body: unknown) {
   // Acceptance only: no invented answer state, duration, recording or provider call ID.
   // If this DB write fails, the existing "requesting" row still prevents a duplicate.
   await CallLog.updateOne({ callId }, { $set: { callStatus: "requested" } });
-  return replay({ callStatus: "requested", toNumber: number });
+  return replay({ callStatus: "requested", toNumber: number, provider });
 }
