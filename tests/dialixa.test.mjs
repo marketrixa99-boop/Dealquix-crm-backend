@@ -207,3 +207,42 @@ test("call history by ID is scoped and Head retains global lead history", async 
     assert.equal(leadFilter.branch, undefined); assert.equal(logFilter.branch, undefined); assert.equal(logFilter.caller, undefined);
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+test("IndiaVoice uses the mapped agent and scoped lead, sends Basic Auth, and deduplicates a request", async (t) => {
+  const keys = ["DIALER_PROVIDER", "INDIAVOICE_API_USERNAME", "INDIAVOICE_API_PASSWORD", "INDIAVOICE_AGENTS"];
+  const previous = keys.map((key) => process.env[key]);
+  t.after(() => keys.forEach((key, index) => {
+    if (previous[index] === undefined) delete process.env[key];
+    else process.env[key] = previous[index];
+  }));
+  process.env.DIALER_PROVIDER = "indiavoice";
+  process.env.INDIAVOICE_API_USERNAME = "test-user";
+  process.env.INDIAVOICE_API_PASSWORD = secret;
+  process.env.INDIAVOICE_AGENTS = JSON.stringify({ [uid]: { number: "07000000000", uid: 100 } });
+
+  const f = fixture(t);
+  const outbound = t.mock.method(axios, "get", async () => ({ status: 200, data: { success: true } }));
+  assert.equal((await getDialixaSession(uid)).provider, "indiavoice");
+  assert.equal((await getDialixaSession(uid)).canCall, true);
+
+  const result = await startDialixaCall(user(), f.input);
+  assert.equal(result.status, "requested");
+  assert(!JSON.stringify(result).includes(secret));
+  assert.equal((await startDialixaCall(user(), f.input)).status, "requested");
+  assert.equal(outbound.mock.callCount(), 1);
+  assert.equal(f.outbound.mock.callCount(), 0);
+
+  const [url, options] = outbound.mock.calls[0].arguments;
+  assert.equal(url, "https://indiavoice.rpdigitalphone.com/api_v3/click_to_call_v2");
+  assert.deepEqual(options.params, {
+    calling_party_a: "07000000000", calling_party_b: "919876543210", uid: 100, deskphone: undefined,
+  });
+  assert.deepEqual(options.auth, { username: "test-user", password: secret });
+  assert.equal(options.maxRedirects, 0);
+  assert.equal([...f.logs.values()][0].provider, "indiavoice");
+
+  outbound.mock.mockImplementation(async () => ({ status: 200, data: { success: false } }));
+  await assert.rejects(startDialixaCall(user(), { ...f.input, requestId: randomUUID() }), {
+    code: "INDIAVOICE_CALL_REJECTED",
+  });
+});
