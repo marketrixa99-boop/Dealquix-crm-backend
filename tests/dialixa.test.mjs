@@ -207,3 +207,45 @@ test("call history by ID is scoped and Head retains global lead history", async 
     assert.equal(leadFilter.branch, undefined); assert.equal(logFilter.branch, undefined); assert.equal(logFilter.caller, undefined);
   } finally { await new Promise((r) => server.close(r)); }
 });
+
+test("9ance sends the assigned agent UUID, stores the provider call ID and avoids duplicate calls", async (t) => {
+  const keys = ["DIALER_PROVIDER", "NINEANCE_ACCESS_TOKEN", "NINEANCE_SERVICE_TOKEN", "NINEANCE_AGENTS"];
+  const previous = keys.map((key) => process.env[key]);
+  t.after(() => keys.forEach((key, index) => {
+    if (previous[index] === undefined) delete process.env[key];
+    else process.env[key] = previous[index];
+  }));
+
+  const agentId = randomUUID();
+  const callId = randomUUID();
+  process.env.DIALER_PROVIDER = "9ance";
+  process.env.NINEANCE_ACCESS_TOKEN = "test-bearer";
+  process.env.NINEANCE_SERVICE_TOKEN = "test-service";
+  process.env.NINEANCE_AGENTS = JSON.stringify({ [uid]: agentId });
+
+  const f = fixture(t, { assigned: false });
+  const outbound = t.mock.method(axios, "post", async () => ({ status: 200, data: { success: true, call_id: callId } }));
+  assert.equal((await getDialixaSession(uid)).canCall, true);
+  assert.equal((await startDialixaCall(user(), f.input)).accepted, true);
+  assert.equal((await startDialixaCall(user(), f.input)).accepted, true);
+  assert.equal(outbound.mock.callCount(), 1);
+  const [url, payload, options] = outbound.mock.calls[0].arguments;
+  assert.equal(url, "https://crmapi.9ance.com/api/telephony/calls/click-to-call/");
+  assert.deepEqual(payload, { customer_number: "919876543210", agent_id: agentId });
+  assert.equal(options.headers.Authorization, "Bearer test-bearer");
+  assert.equal(options.headers["X-Service-Token"], "test-service");
+  assert.equal(options.maxRedirects, 0);
+  assert.equal([...f.logs.values()][0].externalCallId, callId);
+
+  outbound.mock.mockImplementation(async () => ({ status: 200, data: { success: true } }));
+  const unknown = { ...f.input, requestId: randomUUID() };
+  await assert.rejects(startDialixaCall(user(), unknown), { code: "NINEANCE_OUTCOME_UNKNOWN" });
+  await assert.rejects(startDialixaCall(user(), unknown), { statusCode: 409 });
+  assert.equal(outbound.mock.callCount(), 2);
+
+  delete process.env.NINEANCE_AGENTS;
+  await assert.rejects(startDialixaCall(user(), { ...f.input, requestId: randomUUID() }), {
+    code: "NINEANCE_AGENT_DISABLED",
+  });
+  assert.equal(outbound.mock.callCount(), 2);
+});
