@@ -274,3 +274,25 @@ test("live 9ance timing starts on answer and records talk time separately from r
     callStatus: "missed", endedAt: new Date(end), duration: 0,
   });
 });
+
+test("browser audio only returns SIP config when provider and CRM agent identities match", async (t) => {
+  const { getBrowserPhone } = await import("../dist/services/nineance.service.js");
+  const agentId = randomUUID();
+  const config = { token: "test", agentId };
+  const data = {
+    ready: true, mode: "sip", agent: { id: randomUUID() },
+    sip: { username: "agent", password: "test-sip-password", server: "sip.rpdigitalphone.com" },
+    ws: { url: "wss://sip.rpdigitalphone.com:5000/ws" },
+  };
+  t.mock.method(axios, "get", async () => ({ data }));
+  assert.equal(await getBrowserPhone(config), null);
+
+  data.agent.id = agentId;
+  assert.deepEqual(await getBrowserPhone(config), {
+    username: "agent", password: "test-sip-password", aor: "sip:agent@sip.rpdigitalphone.com",
+    websocket: "wss://sip.rpdigitalphone.com:5000/ws",
+  });
+
+  data.ws.url = "wss://other.example.test/ws";
+  assert.equal(await getBrowserPhone(config), null);
+});

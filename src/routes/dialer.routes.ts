@@ -8,6 +8,8 @@ import { getSession, getSettings, updateSettings, getAgents, updateAgent, clickT
 
 import { getCurrentLiveCall } from "../controllers/liveCall.controller.js";
 
+import { getBrowserPhoneController } from "../controllers/browserPhone.controller.js";
+
 const router = Router();
 
 // Retire the old provider's call initiation/webhooks; history stays read-only.
@@ -18,6 +20,7 @@ router.get("/recording-proxy", proxyRecordingAudio);
 
 router.use(authenticate);
 router.get("/session", authorize(PERMISSIONS.CALL_INITIATE), getSession);
+router.get("/browser-phone", authorize(PERMISSIONS.CALL_INITIATE), getBrowserPhoneController);
 router.get("/live-call", authorize(PERMISSIONS.CALL_INITIATE), getCurrentLiveCall);
 router.post("/click-to-call", authorize(PERMISSIONS.CALL_INITIATE), clickToCall);
 
