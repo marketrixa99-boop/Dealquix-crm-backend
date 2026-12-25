@@ -7,7 +7,8 @@ const agentsSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema)
 export function getNineanceConfiguration(userId: string) {
   const token = process.env.NINEANCE_ACCESS_TOKEN?.trim();
   const serviceToken = process.env.NINEANCE_SERVICE_TOKEN?.trim();
-  if (!token || /\s/.test(token) || (serviceToken && /\s/.test(serviceToken))) return null;
+  // Both credentials are required: 9ance expects both headers on every API request.
+  if (!token || !serviceToken || /\s/.test(token) || /\s/.test(serviceToken)) return null;
   try {
     const agents = agentsSchema.parse(JSON.parse(process.env.NINEANCE_AGENTS || "{}"));
     return { token, serviceToken, agentId: agents[userId] };
