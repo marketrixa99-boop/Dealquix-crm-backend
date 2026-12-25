@@ -98,7 +98,12 @@ export async function startNineanceCall(user: AuthenticatedUser, body: unknown) 
   if (!agent?.isActive) throw new AppError("Your CRM account is inactive.", 403, "NINEANCE_AGENT_DISABLED");
 
   const callId = `9ance:${user.id}:${input.requestId}`;
-  const existing = await CallLog.findOne({ callId }).lean();
+  // Previous 9ance builds used a Dialixa-prefixed idempotency key. Check it too
+  // so a retry after this migration cannot create a second outbound call.
+  const existing = await CallLog.findOne({ $or: [
+    { callId },
+    { callId: `dialixa:${user.id}:${input.requestId}`, provider: "9ance" },
+  ] }).lean();
   if (existing) {
     if (existing.toNumber !== number || String(existing.lead || "") !== (input.leadId || "")) {
       throw new AppError("Use a new request ID for a different call.", 409, "REQUEST_ID_CONFLICT");
