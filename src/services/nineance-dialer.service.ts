@@ -1,6 +1,6 @@
 import axios from "axios";
 import { getNineanceConfiguration, requestNineanceCall } from "./nineance.service.js";
-import { DialixaCallLock, DialixaRateBucket } from "../models/DialixaConfig.js";
+import { CallLock, CallRateBucket } from "../models/CallControl.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
 import { Lead } from "../models/Lead.js";
@@ -44,7 +44,7 @@ function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: 
 async function acquireAgentLock(userId: string) {
   const now = new Date();
   try {
-    await DialixaCallLock.findOneAndUpdate(
+    await CallLock.findOneAndUpdate(
       { _id: userId, expiresAt: { $lte: now } },
       { $set: { expiresAt: new Date(now.getTime() + CALL_COOLDOWN_SECONDS * 1000) } },
       { upsert: true, returnDocument: "after" },
@@ -58,7 +58,7 @@ async function acquireAgentLock(userId: string) {
 async function reserveRateSlot() {
   const minute = Math.floor(Date.now() / 60000);
   try {
-    await DialixaRateBucket.findOneAndUpdate(
+    await CallRateBucket.findOneAndUpdate(
       { _id: String(minute), count: { $lt: 60 } },
       { $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date((minute + 2) * 60000) } },
       { upsert: true, returnDocument: "after" },
@@ -92,7 +92,7 @@ export async function startNineanceCall(user: AuthenticatedUser, body: unknown) 
   } catch (error) { throw new AppError((error as Error).message, 400, "INVALID_PHONE_NUMBER"); }
 
   const config = getNineanceConfiguration(user.id);
-  if (!config) throw new AppError("9ance agent mapping or API credentials are missing. Contact your CRM administrator.", 503, "NINEANCE_NOT_CONFIGURED");
+  if (!config?.agentId) throw new AppError("9ance agent mapping or API credentials are missing. Contact your CRM administrator.", 503, "NINEANCE_NOT_CONFIGURED");
 
   const agent = await User.findById(user.id).select("isActive").lean();
   if (!agent?.isActive) throw new AppError("Your CRM account is inactive.", 403, "NINEANCE_AGENT_DISABLED");
@@ -115,7 +115,7 @@ export async function startNineanceCall(user: AuthenticatedUser, body: unknown) 
       toNumber: number, callStatus: "requesting", duration: 0,
     });
   } catch (error) {
-    await DialixaCallLock.deleteOne({ _id: user.id });
+    await CallLock.deleteOne({ _id: user.id });
     if (duplicateKey(error)) throw new AppError("This call request has already been submitted.", 409, "CALL_REQUEST_ALREADY_SUBMITTED");
     throw error;
   }
@@ -123,7 +123,7 @@ export async function startNineanceCall(user: AuthenticatedUser, body: unknown) 
   try { await reserveRateSlot(); }
   catch (error) {
     await CallLog.updateOne({ callId }, { $set: { callStatus: "failed", requestErrorCode: "NINEANCE_RATE_LIMIT" } });
-    await DialixaCallLock.deleteOne({ _id: user.id });
+    await CallLock.deleteOne({ _id: user.id });
     throw error;
   }
 
@@ -151,7 +151,7 @@ export async function startNineanceCall(user: AuthenticatedUser, body: unknown) 
     const known = upstreamStatus ? errors[upstreamStatus] : undefined;
     const [httpStatus, code, message] = known || [504, "NINEANCE_OUTCOME_UNKNOWN", "9ance did not confirm the request. Check your agent phone before trying again."];
     await CallLog.updateOne({ callId }, { $set: { callStatus: known ? "failed" : "unknown", requestErrorCode: code } });
-    if (known) await DialixaCallLock.deleteOne({ _id: user.id });
+    if (known) await CallLock.deleteOne({ _id: user.id });
     throw new AppError(message, httpStatus, code);
   }
 
