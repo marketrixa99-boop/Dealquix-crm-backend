@@ -1,4 +1,4 @@
-import XLSX from "xlsx";
+import ExcelJS from "exceljs";
 
 import { Lead, LEAD_SOURCE_TYPE } from "../models/Lead.js";
 import { Branch } from "../models/Branch.js";
@@ -12,18 +12,19 @@ import type {
 import { LEAD_STATUS } from "../constants/leadStatus.js";
 import mongoose from "mongoose";
 
-export const parseLeadExcel = (buffer: Buffer): LeadImportRow[] => {
+export const parseLeadExcel = async (
+  buffer: Buffer,
+): Promise<LeadImportRow[]> => {
   if (!buffer.length) {
     throw new AppError("Uploaded file is empty", 400, "EMPTY_IMPORT_FILE");
   }
 
-  const workbook = XLSX.read(buffer, {
-    type: "buffer",
-  });
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
 
-  const sheetName = workbook.SheetNames[0];
+  const worksheet = workbook.worksheets[0];
 
-  if (!sheetName) {
+  if (!worksheet) {
     throw new AppError(
       "Excel file contains no worksheets",
       400,
@@ -31,9 +32,13 @@ export const parseLeadExcel = (buffer: Buffer): LeadImportRow[] => {
     );
   }
 
-  const worksheet = workbook.Sheets[sheetName];
+  const headerRow = worksheet.getRow(1);
+  const headers = Array.from(
+    { length: headerRow.cellCount },
+    (_, index) => String(headerRow.getCell(index + 1).text ?? "").trim(),
+  );
 
-  if (!worksheet) {
+  if (!headers.some(Boolean)) {
     throw new AppError(
       "The first worksheet could not be read",
       400,
@@ -41,38 +46,44 @@ export const parseLeadExcel = (buffer: Buffer): LeadImportRow[] => {
     );
   }
 
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
-    defval: "",
-    raw: false,
+  const rows: Record<string, unknown>[] = [];
+
+  worksheet.eachRow((row, rowNumber) => {
+    if (rowNumber === 1) return;
+
+    const record: Record<string, unknown> = {};
+
+    headers.forEach((header, index) => {
+      if (header) {
+        record[header] = row.getCell(index + 1).text ?? "";
+      }
+    });
+
+    if (Object.values(record).some((value) => value !== "")) {
+      rows.push(record);
+    }
   });
 
   return rows.map((row) => {
     let rawCountryCode = String(
       row["phoneCountryCode"] ??
-        row["Country Code"] ??            // ✅ Support Excel header "Country Code"
+        row["Country Code"] ??
         row["Phone Country Code"] ??
         row["phone_country_code"] ??
         "",
     ).trim();
 
-    // ✅ Automatically prepend '+' if the user entered numbers like "91"
     if (rawCountryCode && !rawCountryCode.startsWith("+")) {
       rawCountryCode = `+${rawCountryCode}`;
     }
 
     return {
       name: String(row["name"] ?? row["Name"] ?? "").trim(),
-
       phoneCountryCode: rawCountryCode,
-
       phone: String(row["phone"] ?? row["Phone"] ?? "").trim(),
-
       city: String(row["city"] ?? row["City"] ?? "").trim(),
-
       email: String(row["email"] ?? row["Email"] ?? "").trim(),
-
       industry: String(row["industry"] ?? row["Industry"] ?? "").trim(),
-
       message: String(row["message"] ?? row["Message"] ?? "").trim(),
     };
   });
@@ -301,7 +312,7 @@ export const importLeadsFromExcel = async ({
   branchId: string;
   createdBy: string;
 }) => {
-  const rows = parseLeadExcel(buffer);
+  const rows = await parseLeadExcel(buffer);
 
   if (!rows.length) {
     throw new AppError(
