@@ -20,7 +20,12 @@ export const parseLeadExcel = async (
   }
 
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+
+  // Convert Node.js Buffer into an ArrayBuffer accepted by ExcelJS typings.
+  const arrayBuffer = new ArrayBuffer(buffer.byteLength);
+  new Uint8Array(arrayBuffer).set(buffer);
+
+  await workbook.xlsx.load(arrayBuffer);
 
   const worksheet = workbook.worksheets[0];
 
