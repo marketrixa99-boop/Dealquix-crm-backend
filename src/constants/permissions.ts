@@ -101,11 +101,6 @@ export const PERMISSIONS = {
 
   DIALER_AGENT_VIEW: "dialer_agent:view",
   DIALER_AGENT_MANAGE: "dialer_agent:manage",
-  STRINGEE_NUMBER_CREATE: "stringee_number:create",
-  STRINGEE_NUMBER_UPDATE: "stringee_number:update",
-  STRINGEE_NUMBER_VIEW: "stringee_number:view",
-  STRINGEE_NUMBER_ASSIGN: "stringee_number:assign",
-  STRINGEE_NUMBER_DELETE: "stringee_number:delete",
 
   // =========================================================
   // Leave Management
