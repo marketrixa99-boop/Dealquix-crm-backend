@@ -1,5 +1,5 @@
 import axios from "axios";
-import { getNineanceConfiguration, requestNineanceCall } from "./nineance.service.js";
+import { getNineanceConfiguration, isBrowserPhoneAgent, requestNineanceCall } from "./nineance.service.js";
 import { CallLock, CallRateBucket } from "../models/CallControl.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
@@ -21,7 +21,7 @@ export async function getNineanceSession(userId: string) {
   return {
     provider: "9ance", configured: mapped, enabled: mapped,
     extension: mapped ? "Assigned" : null,
-    browserPhone: false,
+    browserPhone: isBrowserPhoneAgent(config?.agentId),
     canCall: mapped && !!agent?.isActive,
     cooldownSeconds: CALL_COOLDOWN_SECONDS,
   };
