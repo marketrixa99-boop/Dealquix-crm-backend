@@ -13,7 +13,7 @@ export async function getSession(req: Request, res: Response) {
 
 export async function getSettings(req: Request, res: Response) {
   const config = getNineanceConfiguration(req.user!.id);
-  res.json({ success: true, data: { provider: "9ance", configured: !!config, keyConfigured: !!config } });
+  res.json({ success: true, data: { provider: "9ance", configured: !!config?.agentId, keyConfigured: !!config } });
 }
 
 function agentScope(req: Request): Record<string, unknown> {
