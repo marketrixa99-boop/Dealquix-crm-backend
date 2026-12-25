@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { getDialixaSession } from "../services/dialixa.service.js";
+import { getNineanceSession } from "../services/nineance-dialer.service.js";
 import { getBrowserPhone, getNineanceConfiguration, isBrowserPhoneAgent } from "../services/nineance.service.js";
 
 export const getBrowserPhoneController: RequestHandler = async (req, res, next) => {
@@ -7,8 +7,8 @@ export const getBrowserPhoneController: RequestHandler = async (req, res, next) 
   try {
     const userId = req.user!.id;
     const config = getNineanceConfiguration(userId);
-    if (process.env.DIALER_PROVIDER !== "9ance" || !config || !isBrowserPhoneAgent(config.agentId)
-      || !(await getDialixaSession(userId)).canCall) {
+    if (!config?.agentId || !isBrowserPhoneAgent(config.agentId)
+      || !(await getNineanceSession(userId)).canCall) {
       res.status(403).json({ success: false, message: "In-app audio is not enabled for your agent line." });
       return;
     }

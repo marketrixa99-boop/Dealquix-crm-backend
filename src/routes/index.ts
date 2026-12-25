@@ -64,9 +64,6 @@ router.use("/leave-balances", leaveBalanceRoutes);
 router.use("/performance", performanceRoutes);
 router.use("/revenue", revenueRoutes);
 router.use("/contest", contestRoutes);
-router.use("/stringee-numbers", (_req, res) => {
-  res.status(410).json({ success: false, message: "Stringee numbers have been replaced by Dialixa agent extensions.", code: "DIALER_REPLACED" });
-});
 router.use("/activity-logs", activityLogRoutes);
 router.use("/reports", reportRoutes);
 router.use("/daily-reports", dailyReportRoutes);

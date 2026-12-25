@@ -35,7 +35,7 @@ const callLogSchema = new Schema<ICallLog>(
     },
     duration: { type: Number, default: 0 },
     recordingUrl: { type: String, default: "" },
-    provider: { type: String, enum: ["stringee", "dialixa", "9ance"], default: "stringee" },
+    provider: { type: String, enum: ["stringee", "dialixa", "9ance"], default: "9ance" },
     externalCallId: { type: String },
     providerCallId: { type: String },
     answeredAt: { type: Date },
