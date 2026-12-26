@@ -148,42 +148,68 @@ export type BrowserPhoneResult =
   | { ready: true; phone: { username: string; password: string; aor: string; websocket: string; iceServers: RTCIceServer[] } };
 
 export async function getBrowserPhone(config: Configuration): Promise<BrowserPhoneResult> {
-  const response = await axios.get("https://crmapi.9ance.com/api/telephony/dialer/config/", {
-    headers: {
-      Authorization: `Bearer ${config.token}`,
-      ...(config.serviceToken && { "X-Service-Token": config.serviceToken }),
-    },
-    timeout: 8000,
-    maxRedirects: 0,
-    maxContentLength: 65536,
-    validateStatus: () => true,
-  });
-
-  if (response.status < 200 || response.status >= 300) {
-    return { ready: false, blockers: ["provider_request_failed"], providerStatus: response.status };
+  // Try both documented per-agent endpoints. Never return credentials unless the
+  // provider confirms that the returned agent is the CRM user's assigned agent.
+  const endpoints = [
+    "/api/telephony/dialer/config/",
+    "/api/telephony/agents/me/softphone-config/",
+  ];
+  const blockers: string[] = [];
+  for (const path of endpoints) {
+    try {
+      const response = await axios.get(`https://crmapi.9ance.com${path}`, {
+        headers: {
+          Authorization: `Bearer ${config.token}`,
+          ...(config.serviceToken && { "X-Service-Token": config.serviceToken }),
+        },
+        timeout: 8000,
+        maxRedirects: 0,
+        maxContentLength: 65536,
+        validateStatus: () => true,
+      });
+      if (response.status < 200 || response.status >= 300) {
+        blockers.push("provider_request_failed");
+        continue;
+      }
+      const parsed = browserDialerConfig.safeParse(response.data);
+      if (!parsed.success) {
+        blockers.push("provider_response_invalid");
+        continue;
+      }
+      const data = parsed.data;
+      if (!data.ready) {
+        blockers.push(...data.blockers);
+        continue;
+      }
+      if (data.mode !== "sip") {
+        blockers.push("unsupported_dialer_mode");
+        continue;
+      }
+      if (!data.agent?.id || data.agent.id !== config.agentId) {
+        blockers.push("agent_identity_mismatch");
+        continue;
+      }
+      if (!data.sip || !data.ws) {
+        blockers.push("sip_configuration_incomplete");
+        continue;
+      }
+      const { sip, ws, ice } = data;
+      return {
+        ready: true,
+        phone: {
+          username: sip.username,
+          password: sip.password,
+          aor: sip.uri,
+          websocket: ws.url,
+          iceServers: [
+            ...(ice?.stun || []).map((urls) => ({ urls })),
+            ...(ice?.turn || []).filter((entry): entry is RTCIceServer => typeof entry === "object" && entry !== null),
+          ],
+        },
+      };
+    } catch {
+      blockers.push("provider_request_failed");
+    }
   }
-
-  const parsed = browserDialerConfig.safeParse(response.data);
-  if (!parsed.success) return { ready: false, blockers: ["provider_response_invalid"] };
-
-  const data = parsed.data;
-  if (!data.ready) return { ready: false, blockers: data.blockers };
-  if (data.mode !== "sip") return { ready: false, blockers: ["unsupported_dialer_mode"] };
-  if (!data.agent || data.agent.id !== config.agentId) return { ready: false, blockers: ["agent_identity_mismatch"] };
-  if (!data.sip || !data.ws) return { ready: false, blockers: ["sip_configuration_incomplete"] };
-
-  const { sip, ws, ice } = data;
-  return {
-    ready: true,
-    phone: {
-      username: sip.username,
-      password: sip.password,
-      aor: sip.uri,
-      websocket: ws.url,
-      iceServers: [
-        ...(ice?.stun || []).map((urls) => ({ urls })),
-        ...(ice?.turn || []).filter((entry): entry is RTCIceServer => typeof entry === "object" && entry !== null),
-      ],
-    },
-  };
+  return { ready: false, blockers: [...new Set(blockers.length ? blockers : ["provider_request_failed"])] };
 }
