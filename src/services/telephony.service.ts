@@ -1,6 +1,5 @@
 import axios from "axios";
 import { getNineanceConfiguration, isBrowserPhoneAgent, requestNineanceCall } from "./nineance.service.js";
-import { getSipCredentialStatus } from "./nineanceSipCredential.service.js";
 import { TelephonyCallLock, TelephonyRateBucket } from "../models/TelephonyControl.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
@@ -13,9 +12,9 @@ import { AppError } from "../utils/AppError.js";
 export const CALL_COOLDOWN_SECONDS = 20;
 const duplicateKey = (error: unknown) => (error as { code?: number })?.code === 11000;
 export async function getTelephonySession(userId: string) {
-  const [config, agent, sip] = await Promise.all([getNineanceConfiguration(userId), User.findById(userId).select("isActive").lean(), getSipCredentialStatus(userId)]);
+  const [config, agent] = await Promise.all([getNineanceConfiguration(userId), User.findById(userId).select("isActive").lean()]);
   const extension = config?.agentId ? "Assigned" : null;
-  return { provider: "9ance", configured: !!config, enabled: !!config, extension, browserPhone: isBrowserPhoneAgent(config?.agentId) && !!agent?.isActive && sip.verified, canCall: !!(extension && agent?.isActive && sip.verified), cooldownSeconds: CALL_COOLDOWN_SECONDS };
+  return { provider: "9ance", configured: !!config, enabled: !!config, extension, browserPhone: isBrowserPhoneAgent(config?.agentId) && !!agent?.isActive, canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS };
 }
 function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string }) {
   if (log.callStatus === "requested") return { accepted: true, status: "requested", number: log.toNumber, message: "Call request sent to 9ance. Check your agent phone.", cooldownSeconds: CALL_COOLDOWN_SECONDS };
@@ -42,8 +41,6 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
     number = normalizePhoneNumber(lead ? `${lead.phoneCountryCode}${lead.phone}` : input.number!);
     if (lead && input.number && normalizePhoneNumber(input.number) !== number) throw new Error("The phone number does not match the selected lead");
   } catch (error) { throw new AppError((error as Error).message, 400, "INVALID_PHONE_NUMBER"); }
-  const sipStatus = await getSipCredentialStatus(user.id);
-  if (!sipStatus.verified) throw new AppError("Verify your 9ance SIP configuration before making calls.", 403, "SIP_NOT_VERIFIED");
   const nineance = await getNineanceConfiguration(user.id);
   if (!nineance?.agentId) throw new AppError("Your 9ance agent mapping or calling access is missing. Contact Head or Admin.", 403, "NINEANCE_AGENT_DISABLED");
   const agent = await User.findById(user.id).select("isActive").lean();
