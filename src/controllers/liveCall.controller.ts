@@ -36,7 +36,7 @@ export function getNineanceStatusUpdate(record: Record<string, unknown>, previou
 export const getCurrentLiveCall: RequestHandler = async (req, res, next) => {
   try {
     const userId = req.user!.id;
-    const config = getNineanceConfiguration(userId);
+    const config = await getNineanceConfiguration(userId);
     if (!config?.agentId) { res.json({ success: true, data: null }); return; }
 
     const log = await CallLog.findOne({
