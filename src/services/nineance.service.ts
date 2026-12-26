@@ -115,22 +115,13 @@ export async function findNineanceCall(config: Configuration, externalCallId: st
   return undefined;
 }
 
-const SIP_SERVER = "sip.rpdigitalphone.com";
-const SIP_WEBSOCKET = "wss://sip.rpdigitalphone.com:5000/ws";
-const sipUsername = z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/);
-
-function usesConfirmedUsernamePassword(agentId?: string) {
-  if (!agentId) return false;
-  const configuredIds = (process.env.NINEANCE_SIP_USERNAME_PASSWORD_AGENT_IDS || "")
-    .split(",")
-    .map((id) => id.trim());
-  return configuredIds.includes(agentId);
-}
+const sipUsername = z.string().min(1).max(100);
+const secureWebSocketUrl = z.string().url().refine((value) => value.startsWith("wss://"), "SIP WebSocket must use secure WSS");
 
 export function isBrowserPhoneAgent(agentId?: string) {
-  return Boolean(agentId && (
-    agentId === process.env.NINEANCE_BROWSER_AGENT_ID?.trim() || usesConfirmedUsernamePassword(agentId)
-  ));
+  // Every actively assigned 9ance agent can attempt the official per-agent
+  // browser-dialer configuration endpoint. That endpoint decides readiness.
+  return Boolean(agentId);
 }
 
 const browserDialerConfig = z.object({
@@ -140,54 +131,34 @@ const browserDialerConfig = z.object({
   sip: z.object({
     username: sipUsername,
     password: z.string().min(1).max(512),
-    server: z.literal(SIP_SERVER),
+    uri: z.string().min(1).max(255).refine((value) => value.startsWith("sip:"), "Invalid SIP URI"),
+    server: z.string().min(1).max(255),
+    display_name: z.string().optional(),
   }),
-  ws: z.object({ url: z.literal(SIP_WEBSOCKET) }),
-});
-
-const syncedSipAgent = z.object({
-  id: z.uuid(),
-  is_active: z.literal(true),
-  sip_username: sipUsername,
-  sip_password_set: z.literal(true),
+  ws: z.object({ url: secureWebSocketUrl }),
+  ice: z.object({ stun: z.array(z.string().min(1)).default([]) }).passthrough().optional(),
 });
 
 export async function getBrowserPhone(config: Configuration) {
-  const requestOptions = {
+  const response = await axios.get("https://crmapi.9ance.com/api/telephony/dialer/config/", {
     headers: {
       Authorization: `Bearer ${config.token}`,
       ...(config.serviceToken && { "X-Service-Token": config.serviceToken }),
     },
     timeout: 8000,
     maxRedirects: 0,
-  };
-
-  if (config.agentId !== process.env.NINEANCE_BROWSER_AGENT_ID?.trim()
-    && usesConfirmedUsernamePassword(config.agentId)) {
-    const { data } = await axios.get("https://crmapi.9ance.com/api/telephony/agents/?page_size=100", {
-      ...requestOptions,
-      maxContentLength: 1_000_000,
-    });
-    const agents: unknown[] = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
-    const exactMatches = agents.filter((agent) =>
-      agent && typeof agent === "object" && "id" in agent && agent.id === config.agentId);
-    if (exactMatches.length !== 1) return null;
-    const parsed = syncedSipAgent.safeParse(exactMatches[0]);
-    if (!parsed.success) return null;
-    const username = parsed.data.sip_username;
-    const lineMatches = agents.filter((agent) =>
-      agent && typeof agent === "object" && "sip_username" in agent && agent.sip_username === username);
-    if (lineMatches.length !== 1) return null;
-    return { username, password: username, aor: `sip:${username}@${SIP_SERVER}`, websocket: SIP_WEBSOCKET };
-  }
-
-  const response = await axios.get("https://crmapi.9ance.com/api/telephony/dialer/config/", {
-    ...requestOptions,
     maxContentLength: 65536,
   });
+
   const parsed = browserDialerConfig.safeParse(response.data);
   if (!parsed.success || parsed.data.agent.id !== config.agentId) return null;
 
-  const { sip, ws } = parsed.data;
-  return { username: sip.username, password: sip.password, aor: `sip:${sip.username}@${sip.server}`, websocket: ws.url };
+  const { sip, ws, ice } = parsed.data;
+  return {
+    username: sip.username,
+    password: sip.password,
+    aor: sip.uri,
+    websocket: ws.url,
+    iceServers: (ice?.stun || []).map((urls) => ({ urls })),
+  };
 }
