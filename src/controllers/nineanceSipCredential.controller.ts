@@ -12,13 +12,13 @@ export const getSipCredentialStatusController: RequestHandler = async (req, res,
 export const saveSipCredentialsController: RequestHandler = async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   try {
-    const { username, password, uri, websocketUrl } = req.body || {};
-    if ([username, password, uri, websocketUrl].some((value) => typeof value !== "string")) {
-      res.status(400).json({ success: false, message: "SIP username, password, SIP URI and WebSocket URL are required." });
+    const { username, password } = req.body || {};
+    if ([username, password].some((value) => typeof value !== "string")) {
+      res.status(400).json({ success: false, message: "SIP username and password are required." });
       return;
     }
-    const data = await saveSipCredentials(req.user!.id, { username, password, uri, websocketUrl });
-    res.json({ success: true, message: "SIP details saved. Connect and register the line to verify it.", data });
+    const data = await saveSipCredentials(req.user!.id, { username, password });
+    res.json({ success: true, message: "SIP credentials saved. Connect and register the line to verify it.", data });
   } catch (error) { next(error); }
 };
 
