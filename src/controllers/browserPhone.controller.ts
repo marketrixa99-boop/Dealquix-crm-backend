@@ -13,13 +13,18 @@ export const getBrowserPhoneController: RequestHandler = async (req, res, next) 
       return;
     }
 
-    // Provider errors can contain authentication headers. Never pass them to the error logger.
-    const phone = await getBrowserPhone(config).catch(() => null);
-    if (!phone) {
-      res.status(503).json({ success: false, message: "9ance has not made this agent’s browser line available." });
+    // Provider errors can contain authentication headers. Return only sanitized blocker codes.
+    const result = await getBrowserPhone(config);
+    if (!result.ready) {
+      res.status(result.providerStatus ? 502 : 409).json({
+        success: false,
+        message: "9ance browser line is not ready.",
+        blockers: result.blockers,
+        ...(result.providerStatus ? { providerStatus: result.providerStatus } : {}),
+      });
       return;
     }
-    res.json({ success: true, data: phone });
+    res.json({ success: true, data: result.phone });
   } catch (error) {
     next(error);
   }
