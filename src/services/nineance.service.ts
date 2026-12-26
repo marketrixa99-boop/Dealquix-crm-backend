@@ -5,13 +5,14 @@ import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 const agentIdSchema = z.uuid();
 const agentsSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema);
 
-export function getNineanceConfiguration(userId: string) {
+export async function getNineanceConfiguration(userId: string) {
   const token = process.env.NINEANCE_ACCESS_TOKEN?.trim();
   const serviceToken = process.env.NINEANCE_SERVICE_TOKEN?.trim();
-  if (!token || /\s/.test(token) || (serviceToken && /\s/.test(serviceToken))) return null;
+  if (!token || /\\s/.test(token) || (serviceToken && /\\s/.test(serviceToken))) return null;
   try {
+    const assignment = await NineanceAgentAssignment.findOne({ userId }).select("agentId isActive").lean();
     const agents = agentsSchema.parse(JSON.parse(process.env.NINEANCE_AGENTS || "{}"));
-    return { token, serviceToken, agentId: agents[userId] };
+    return { token, serviceToken, agentId: assignment ? (assignment.isActive ? assignment.agentId : undefined) : agents[userId] };
   } catch {
     return null;
   }
