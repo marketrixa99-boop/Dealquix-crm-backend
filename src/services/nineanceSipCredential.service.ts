@@ -26,16 +26,26 @@ function decrypt(value: string) {
   return Buffer.concat([decipher.update(Buffer.from(payload, "base64")), decipher.final()]).toString("utf8");
 }
 
-function validateSipInput(input: { username: string; password: string; uri: string; websocketUrl: string }) {
+function getCentralSipSettings(username: string) {
+  const template = process.env.NINEANCE_SIP_URI_TEMPLATE?.trim();
+  const websocketUrl = process.env.NINEANCE_SIP_WEBSOCKET_URL?.trim();
+  if (!template || !websocketUrl || !template.includes("{username}")) {
+    throw new AppError("9ance SIP server settings are not configured. Contact your CRM administrator.", 503, "SIP_SERVER_SETTINGS_NOT_CONFIGURED");
+  }
+  const uri = template.replaceAll("{username}", encodeURIComponent(username.trim()));
+  let ws: URL;
+  try { ws = new URL(websocketUrl); } catch { throw new AppError("The centrally configured 9ance SIP WebSocket URL is invalid.", 503, "SIP_WEBSOCKET_CONFIG_INVALID"); }
+  if (!uri.startsWith("sip:") || uri.length > 255 || ws.protocol !== "wss:") {
+    throw new AppError("The centrally configured 9ance SIP server settings are invalid.", 503, "SIP_SERVER_SETTINGS_INVALID");
+  }
+  return { uri, websocketUrl };
+}
+
+function validateSipInput(input: { username: string; password: string }) {
   const username = input.username.trim();
-  const uri = input.uri.trim();
-  const websocketUrl = input.websocketUrl.trim();
   if (!username || username.length > 100) throw new AppError("Enter a valid SIP username.", 400, "SIP_USERNAME_INVALID");
   if (!input.password || input.password.length > 512) throw new AppError("Enter a valid SIP password.", 400, "SIP_PASSWORD_INVALID");
-  if (!uri.startsWith("sip:") || uri.length > 255) throw new AppError("Enter the SIP URI supplied by 9ance.", 400, "SIP_URI_INVALID");
-  let ws: URL;
-  try { ws = new URL(websocketUrl); } catch { throw new AppError("Enter a valid SIP WebSocket URL supplied by 9ance.", 400, "SIP_WEBSOCKET_INVALID"); }
-  if (ws.protocol !== "wss:") throw new AppError("The SIP WebSocket URL must use secure WSS.", 400, "SIP_WEBSOCKET_INSECURE");
+  const { uri, websocketUrl } = getCentralSipSettings(username);
   return { username, uri, websocketUrl, normalized: username.toLowerCase() };
 }
 
@@ -55,7 +65,7 @@ export async function getSipCredentialStatus(userId: string) {
   };
 }
 
-export async function saveSipCredentials(userId: string, input: { username: string; password: string; uri: string; websocketUrl: string }) {
+export async function saveSipCredentials(userId: string, input: { username: string; password: string }) {
   const assignment = await NineanceAgentAssignment.findOne({ userId, isActive: true }).select("agentId").lean();
   if (!assignment) throw new AppError("Your 9ance agent must be assigned before configuring SIP.", 409, "NINEANCE_AGENT_NOT_ASSIGNED");
   const parsed = validateSipInput(input);
