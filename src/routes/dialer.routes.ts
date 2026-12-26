@@ -6,11 +6,15 @@ import { getLeadCallHistoryController, getCallLogs, getCallLogById, proxyRecordi
 import { getSession, clickToCall } from "../controllers/telephony.controller.js";
 import { getCurrentLiveCall } from "../controllers/liveCall.controller.js";
 import { getBrowserPhoneController } from "../controllers/browserPhone.controller.js";
+import { listNineanceAgentsController, assignNineanceAgentController, unassignNineanceAgentController } from "../controllers/nineanceAgent.controller.js";
 
 const router = Router();
 router.get("/recording-proxy", proxyRecordingAudio);
 router.use(authenticate);
 router.get("/session", authorize(PERMISSIONS.CALL_INITIATE), getSession);
+router.get("/agents/management", authorize(PERMISSIONS.DIALER_AGENT_VIEW), listNineanceAgentsController);
+router.put("/agents/:userId", authorize(PERMISSIONS.DIALER_AGENT_MANAGE), assignNineanceAgentController);
+router.delete("/agents/:userId", authorize(PERMISSIONS.DIALER_AGENT_MANAGE), unassignNineanceAgentController);
 router.get("/browser-phone", authorize(PERMISSIONS.CALL_INITIATE), getBrowserPhoneController);
 router.get("/live-call", authorize(PERMISSIONS.CALL_INITIATE), getCurrentLiveCall);
 router.post("/click-to-call", authorize(PERMISSIONS.CALL_INITIATE), clickToCall);
