@@ -8,6 +8,7 @@ import {
   updateLeadStatusController,
   addLeadRemarkController,
   getLeadActivitiesController,
+  exportLeadsController,
 } from "../controllers/lead.controller.js";
 
 import {
@@ -50,6 +51,14 @@ router.post(
       `Created new lead: ${req.body?.name || req.body?.phone || "Unnamed Lead"}`,
   ),
   createLeadController,
+);
+
+// Export all leads visible to the authenticated user.
+router.get(
+  "/export",
+  authenticate,
+  authorize(PERMISSIONS.LEAD_VIEW),
+  exportLeadsController,
 );
 
 // 2. READ / LIST LEADS & CALL LOGS
