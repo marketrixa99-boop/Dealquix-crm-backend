@@ -8,7 +8,7 @@ export interface ICallLog extends Document {
   fromNumber: string;
   toNumber: string;
   callStatus: "started" | "answered" | "ended" | "missed" | "rejected" | "failed" | "requesting" | "requested" | "unknown";
-  provider?: "stringee" | "dialixa" | "9ance";
+  provider?: string;
   externalCallId?: string;
   providerCallId?: string;
   answeredAt?: Date;
@@ -35,7 +35,7 @@ const callLogSchema = new Schema<ICallLog>(
     },
     duration: { type: Number, default: 0 },
     recordingUrl: { type: String, default: "" },
-    provider: { type: String, enum: ["stringee", "dialixa", "9ance"], default: "stringee" },
+    provider: { type: String, default: "9ance" },
     externalCallId: { type: String },
     providerCallId: { type: String },
     answeredAt: { type: Date },

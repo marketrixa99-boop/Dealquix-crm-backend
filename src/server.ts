@@ -11,12 +11,14 @@ const startServer = async (): Promise<void> => {
     await Notification.collection.createIndex({ dedupeKey: 1 }, { unique: true, sparse: true });
     const { TeamChatMessage } = await import("./models/TeamChatMessage.js");
     await TeamChatMessage.collection.createIndex({ branch: 1, sender: 1, clientMessageId: 1 }, { unique: true });
-    // Calling must not start before extension ownership and request deduplication
-    // are enforced by the database, including on first deployment.
+    // Remove the obsolete unique index left by the retired Dialixa extension field.
     const { User } = await import("./models/User.js");
-    await User.collection.createIndex({ dialixaExtension: 1 }, {
-      unique: true, partialFilterExpression: { dialixaExtension: { $type: "string" } },
-    });
+    try {
+      await User.collection.dropIndex("dialixaExtension_1");
+    } catch (error) {
+      const indexError = error as { code?: number; codeName?: string };
+      if (indexError.code !== 27 && indexError.codeName !== "IndexNotFound") throw error;
+    }
     const { CallLog } = await import("./models/CallLog.js");
     await CallLog.collection.createIndex({ callId: 1 }, { unique: true });
     startFollowUpReminders();
