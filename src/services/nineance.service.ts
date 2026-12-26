@@ -1,5 +1,6 @@
 import axios from "axios";
 import { z } from "zod";
+import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 
 const agentIdSchema = z.uuid();
 const agentsSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema);
