@@ -25,6 +25,25 @@ function credentials() {
   };
 }
 
+async function fetchAllNineanceAgents(options: ReturnType<typeof credentials>): Promise<unknown[]> {
+  const pageSize = 100;
+  const maxPages = 100;
+  const all: unknown[] = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const response = await axios.get("https://crmapi.9ance.com/api/telephony/agents/", {
+      ...options,
+      params: { page, page_size: pageSize },
+    });
+    const payload = response.data;
+    const rows: unknown[] = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.results) ? payload.results : [];
+    all.push(...rows);
+    if (Array.isArray(payload) || rows.length < pageSize || payload?.next === null) return all;
+  }
+  throw new AppError("9ance returned too many agent pages to safely process.", 502, "NINEANCE_AGENT_PAGINATION_LIMIT");
+}
+
 function legacyAssignments() {
   try {
     return legacyMapSchema.parse(JSON.parse(process.env.NINEANCE_AGENTS || "{}"));
@@ -41,14 +60,11 @@ export async function syncNineanceAgents() {
 
 export async function listNineanceAgentManagement() {
   const options = credentials();
-  const [response, users, assignments] = await Promise.all([
-    axios.get("https://crmapi.9ance.com/api/telephony/agents/", options),
+  const [rawAgents, users, assignments] = await Promise.all([
+    fetchAllNineanceAgents(options),
     User.find({}).select("_id name email role isActive branches").populate("branches", "name").sort({ name: 1 }).lean(),
     NineanceAgentAssignment.find({}).lean(),
   ]);
-  const rawAgents: unknown[] = Array.isArray(response.data)
-    ? response.data
-    : Array.isArray(response.data?.results) ? response.data.results : [];
   const safeAgents = rawAgents.flatMap((raw) => {
     if (!raw || typeof raw !== "object") return [];
     const row = raw as Record<string, unknown>;
@@ -96,16 +112,13 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
   const parsedAgentId = agentIdSchema.safeParse(agentId);
   if (!parsedAgentId.success) throw new AppError("Invalid 9ance agent ID.", 400, "INVALID_NINEANCE_AGENT_ID");
 
-  const [user, response] = await Promise.all([
+  const [user, rawAgents] = await Promise.all([
     User.findById(userId).select("_id isActive"),
-    axios.get("https://crmapi.9ance.com/api/telephony/agents/", credentials()),
+    fetchAllNineanceAgents(credentials()),
   ]);
   if (!user) throw new AppError("CRM user not found.", 404, "USER_NOT_FOUND");
   if (!user.isActive) throw new AppError("Activate the CRM user before assigning a calling agent.", 400, "USER_INACTIVE");
 
-  const rawAgents: unknown[] = Array.isArray(response.data)
-    ? response.data
-    : Array.isArray(response.data?.results) ? response.data.results : [];
   const exists = rawAgents.some((raw) =>
     !!raw && typeof raw === "object" && (raw as Record<string, unknown>).id === parsedAgentId.data
       && (raw as Record<string, unknown>).is_active === true);
@@ -129,19 +142,40 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
     credentials(),
   );
 
-  if (current) {
-    current.agentId = parsedAgentId.data;
-    current.assignedBy = new Types.ObjectId(actorId);
-    current.isActive = true;
-    await current.save();
-    return current;
+  try {
+    if (current) {
+      current.agentId = parsedAgentId.data;
+      current.assignedBy = new Types.ObjectId(actorId);
+      current.isActive = true;
+      await current.save();
+      return current;
+    }
+    return await NineanceAgentAssignment.create({
+      userId: new Types.ObjectId(userId),
+      agentId: parsedAgentId.data,
+      assignedBy: new Types.ObjectId(actorId),
+      isActive: true,
+    });
+  } catch {
+    // Compensate the provider assignment if CRM persistence fails.
+    try {
+      await axios.post(
+        `https://crmapi.9ance.com/api/telephony/agents/${parsedAgentId.data}/assign/`,
+        { user_id: null },
+        credentials(),
+      );
+    } catch {
+      console.error("[9ance] Assignment compensation failed; provider and CRM may need reconciliation.", {
+        userId,
+        agentId: parsedAgentId.data,
+      });
+    }
+    throw new AppError(
+      "The 9ance assignment was accepted but Dealquix could not save it. The provider assignment was rolled back where possible; verify the agent mapping before retrying.",
+      502,
+      "NINEANCE_ASSIGNMENT_PERSISTENCE_FAILED",
+    );
   }
-  return NineanceAgentAssignment.create({
-    userId: new Types.ObjectId(userId),
-    agentId: parsedAgentId.data,
-    assignedBy: new Types.ObjectId(actorId),
-    isActive: true,
-  });
 }
 
 export async function unassignNineanceAgent(userId: string) {
@@ -154,9 +188,30 @@ export async function unassignNineanceAgent(userId: string) {
     { user_id: null },
     credentials(),
   );
-  const assignment = await NineanceAgentAssignment.findOneAndUpdate(
-    { userId, isActive: true }, { $set: { isActive: false } }, { returnDocument: "after" },
-  );
-  if (!assignment) throw new AppError("No database-managed agent assignment was found for this user.", 404, "NINEANCE_ASSIGNMENT_NOT_FOUND");
-  return assignment;
+  try {
+    const assignment = await NineanceAgentAssignment.findOneAndUpdate(
+      { userId, isActive: true }, { $set: { isActive: false } }, { returnDocument: "after" },
+    );
+    if (!assignment) throw new Error("Assignment record disappeared during unassignment.");
+    return assignment;
+  } catch {
+    // Restore the provider mapping if the CRM could not persist the unassignment.
+    try {
+      await axios.post(
+        `https://crmapi.9ance.com/api/telephony/agents/${existing.agentId}/assign/`,
+        { user_id: userId },
+        credentials(),
+      );
+    } catch {
+      console.error("[9ance] Unassignment compensation failed; provider and CRM may need reconciliation.", {
+        userId,
+        agentId: existing.agentId,
+      });
+    }
+    throw new AppError(
+      "Dealquix could not save the unassignment. The provider mapping was restored where possible; verify the mapping before retrying.",
+      502,
+      "NINEANCE_UNASSIGNMENT_PERSISTENCE_FAILED",
+    );
+  }
 }
