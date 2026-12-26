@@ -3,7 +3,7 @@ name: Backend typecheck
 on:
   pull_request:
     branches:
-      - feature/nineance-agent-management
+      - main
     paths:
       - "src/**"
       - "package.json"
@@ -12,7 +12,7 @@ on:
       - ".github/workflows/backend-typecheck.yml"
   push:
     branches:
-      - fix/nineance-backend-safety
+      - feature/nineance-sip-configuration
 
 permissions:
   contents: read
