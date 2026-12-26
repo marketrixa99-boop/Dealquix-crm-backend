@@ -36,7 +36,7 @@ function legacyAssignments() {
 export async function listNineanceAgentManagement() {
   const options = credentials();
   const [response, users, assignments] = await Promise.all([
-    axios.get("https://crmapi.9ance.com/api/telephony/agents/?page_size=100", options),
+    axios.get("https://crmapi.9ance.com/api/telephony/agents/", options),
     User.find({}).select("_id name email role isActive branches").populate("branches", "name").sort({ name: 1 }).lean(),
     NineanceAgentAssignment.find({}).lean(),
   ]);
@@ -83,7 +83,7 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
 
   const [user, response] = await Promise.all([
     User.findById(userId).select("_id isActive"),
-    axios.get("https://crmapi.9ance.com/api/telephony/agents/?page_size=100", credentials()),
+    axios.get("https://crmapi.9ance.com/api/telephony/agents/", credentials()),
   ]);
   if (!user) throw new AppError("CRM user not found.", 404, "USER_NOT_FOUND");
   if (!user.isActive) throw new AppError("Activate the CRM user before assigning a calling agent.", 400, "USER_INACTIVE");
