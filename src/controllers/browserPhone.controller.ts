@@ -8,7 +8,7 @@ export const getBrowserPhoneController: RequestHandler = async (req, res, next) 
     const userId = req.user!.id;
     const config = getNineanceConfiguration(userId);
     if (!config?.agentId || !isBrowserPhoneAgent(config.agentId)
-      || !(await getDialixaSession(userId)).canCall) {
+      || !(await getTelephonySession(userId)).canCall) {
       res.status(403).json({ success: false, message: "In-app audio is not enabled for your agent line." });
       return;
     }
