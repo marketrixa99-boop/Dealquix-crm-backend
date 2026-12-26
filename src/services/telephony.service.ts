@@ -12,7 +12,7 @@ import { AppError } from "../utils/AppError.js";
 export const CALL_COOLDOWN_SECONDS = 20;
 const duplicateKey = (error: unknown) => (error as { code?: number })?.code === 11000;
 export async function getTelephonySession(userId: string) {
-  const [config, agent] = await Promise.all([Promise.resolve(getNineanceConfiguration(userId)), User.findById(userId).select("isActive").lean()]);
+  const [config, agent] = await Promise.all([getNineanceConfiguration(userId), User.findById(userId).select("isActive").lean()]);
   const extension = config?.agentId ? "Assigned" : null;
   return { provider: "9ance", configured: !!config, enabled: !!config, extension, browserPhone: isBrowserPhoneAgent(config?.agentId) && !!agent?.isActive, canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS };
 }
@@ -41,7 +41,7 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
     number = normalizePhoneNumber(lead ? `${lead.phoneCountryCode}${lead.phone}` : input.number!);
     if (lead && input.number && normalizePhoneNumber(input.number) !== number) throw new Error("The phone number does not match the selected lead");
   } catch (error) { throw new AppError((error as Error).message, 400, "INVALID_PHONE_NUMBER"); }
-  const nineance = getNineanceConfiguration(user.id);
+  const nineance = await getNineanceConfiguration(user.id);
   if (!nineance?.agentId) throw new AppError("Your 9ance agent mapping or calling access is missing. Contact Head or Admin.", 403, "NINEANCE_AGENT_DISABLED");
   const agent = await User.findById(user.id).select("isActive").lean();
   if (!agent?.isActive) throw new AppError("Your CRM account is inactive. Contact an administrator.", 403, "USER_INACTIVE");
