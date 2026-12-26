@@ -593,3 +593,15 @@ export const createLeadActivity = async ({
     metadata,
   });
 };
+
+
+/** Export every non-deleted lead visible to the requesting user. */
+export const exportLeads = async (user: AuthenticatedUser) => {
+  const filter = buildLeadAccessFilter(user);
+  return Lead.find(filter)
+    .populate("branch", "name code")
+    .populate("assignedTo", "name email role")
+    .populate("createdBy", "name email role")
+    .sort({ createdAt: -1 })
+    .lean();
+};
