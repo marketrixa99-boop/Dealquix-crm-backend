@@ -125,21 +125,29 @@ export function isBrowserPhoneAgent(agentId?: string) {
 }
 
 const browserDialerConfig = z.object({
-  ready: z.literal(true),
-  mode: z.literal("sip"),
-  agent: z.object({ id: z.uuid() }),
+  ready: z.boolean(),
+  blockers: z.array(z.string()).default([]),
+  mode: z.string().optional(),
+  agent: z.object({ id: z.uuid() }).passthrough().optional(),
   sip: z.object({
     username: sipUsername,
     password: z.string().min(1).max(512),
     uri: z.string().min(1).max(255).refine((value) => value.startsWith("sip:"), "Invalid SIP URI"),
     server: z.string().min(1).max(255),
     display_name: z.string().optional(),
-  }),
-  ws: z.object({ url: secureWebSocketUrl }),
-  ice: z.object({ stun: z.array(z.string().min(1)).default([]) }).passthrough().optional(),
-});
+  }).passthrough().optional(),
+  ws: z.object({ url: secureWebSocketUrl }).passthrough().optional(),
+  ice: z.object({
+    stun: z.array(z.string().min(1)).default([]),
+    turn: z.array(z.unknown()).default([]),
+  }).passthrough().optional(),
+}).passthrough();
 
-export async function getBrowserPhone(config: Configuration) {
+export type BrowserPhoneResult =
+  | { ready: false; blockers: string[]; providerStatus?: number }
+  | { ready: true; phone: { username: string; password: string; aor: string; websocket: string; iceServers: RTCIceServer[] } };
+
+export async function getBrowserPhone(config: Configuration): Promise<BrowserPhoneResult> {
   const response = await axios.get("https://crmapi.9ance.com/api/telephony/dialer/config/", {
     headers: {
       Authorization: `Bearer ${config.token}`,
@@ -148,17 +156,34 @@ export async function getBrowserPhone(config: Configuration) {
     timeout: 8000,
     maxRedirects: 0,
     maxContentLength: 65536,
+    validateStatus: () => true,
   });
 
-  const parsed = browserDialerConfig.safeParse(response.data);
-  if (!parsed.success || parsed.data.agent.id !== config.agentId) return null;
+  if (response.status < 200 || response.status >= 300) {
+    return { ready: false, blockers: ["provider_request_failed"], providerStatus: response.status };
+  }
 
-  const { sip, ws, ice } = parsed.data;
+  const parsed = browserDialerConfig.safeParse(response.data);
+  if (!parsed.success) return { ready: false, blockers: ["provider_response_invalid"] };
+
+  const data = parsed.data;
+  if (!data.ready) return { ready: false, blockers: data.blockers };
+  if (data.mode !== "sip") return { ready: false, blockers: ["unsupported_dialer_mode"] };
+  if (!data.agent || data.agent.id !== config.agentId) return { ready: false, blockers: ["agent_identity_mismatch"] };
+  if (!data.sip || !data.ws) return { ready: false, blockers: ["sip_configuration_incomplete"] };
+
+  const { sip, ws, ice } = data;
   return {
-    username: sip.username,
-    password: sip.password,
-    aor: sip.uri,
-    websocket: ws.url,
-    iceServers: (ice?.stun || []).map((urls) => ({ urls })),
+    ready: true,
+    phone: {
+      username: sip.username,
+      password: sip.password,
+      aor: sip.uri,
+      websocket: ws.url,
+      iceServers: [
+        ...(ice?.stun || []).map((urls) => ({ urls })),
+        ...(ice?.turn || []).filter((entry): entry is RTCIceServer => typeof entry === "object" && entry !== null),
+      ],
+    },
   };
 }
