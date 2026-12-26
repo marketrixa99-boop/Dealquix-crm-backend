@@ -2,8 +2,17 @@ import type { RequestHandler } from "express";
 import {
   assignNineanceAgent,
   listNineanceAgentManagement,
+  syncNineanceAgents,
   unassignNineanceAgent,
 } from "../services/nineanceAgentManagement.service.js";
+
+export const syncNineanceAgentsController: RequestHandler = async (_req, res, next) => {
+  try {
+    const result = await syncNineanceAgents();
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, message: "9ance agents synced successfully.", data: result });
+  } catch (error) { next(error); }
+};
 
 export const listNineanceAgentsController: RequestHandler = async (_req, res, next) => {
   try {
