@@ -17,7 +17,7 @@ export function getNineanceConfiguration(userId: string) {
   }
 }
 
-export type Configuration = NonNullable<ReturnType<typeof getNineanceConfiguration>>;
+export type Configuration = NonNullable<Awaited<ReturnType<typeof getNineanceConfiguration>>>;
 
 export async function requestNineanceCall(config: Configuration, agentId: string, number: string) {
   const response = await axios.post(
