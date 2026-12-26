@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import axios from "axios";
 import { ZodError } from "zod";
 import { AppError } from "../utils/AppError.js";
 
@@ -8,7 +9,20 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction
 ) => {
-  console.error(error);
+  // Never log Axios request config/headers: they can contain bearer tokens.
+  if (axios.isAxiosError(error)) {
+    console.error("[HTTP_ERROR]", {
+      message: error.message,
+      code: error.code,
+      status: error.response?.status,
+      method: error.config?.method,
+      url: error.config?.url,
+    });
+  } else if (error instanceof Error) {
+    console.error("[APPLICATION_ERROR]", { name: error.name, message: error.message, stack: error.stack });
+  } else {
+    console.error("[UNKNOWN_ERROR]", { type: typeof error });
+  }
 
   // 1. Handle Zod Validation Errors (Returns HTTP 400)
   if (error instanceof ZodError) {
