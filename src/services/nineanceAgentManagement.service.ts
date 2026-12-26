@@ -33,6 +33,12 @@ function legacyAssignments() {
   }
 }
 
+export async function syncNineanceAgents() {
+  const options = credentials();
+  const response = await axios.post("https://crmapi.9ance.com/api/telephony/agents/sync/", {}, options);
+  return response.data;
+}
+
 export async function listNineanceAgentManagement() {
   const options = credentials();
   const [response, users, assignments] = await Promise.all([
@@ -51,6 +57,15 @@ export async function listNineanceAgentManagement() {
     return [{
       id: parsedId.data,
       name: typeof row.name === "string" ? row.name : typeof row.agent_name === "string" ? row.agent_name : "9ance Agent",
+      email: typeof row.email === "string" ? row.email : null,
+      phone: typeof row.phone === "string" ? row.phone : null,
+      extension: typeof row.extension === "string" ? row.extension : null,
+      did: typeof row.effective_did === "string" ? row.effective_did : typeof row.default_did_number === "string" ? row.default_did_number : null,
+      sipUsername: typeof row.sip_username === "string" ? row.sip_username : null,
+      status: typeof row.status === "string" ? row.status : null,
+      linkedNineanceUserId: typeof row.user === "string" ? row.user : null,
+      linkedNineanceUserName: typeof row.user_name === "string" ? row.user_name : null,
+      linkedNineanceUserEmail: typeof row.user_email === "string" ? row.user_email : null,
       isActive: row.is_active === true,
     }];
   });
@@ -107,6 +122,13 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
   const conflicting = await NineanceAgentAssignment.findOne({ agentId: parsedAgentId.data, userId: { $ne: userId }, isActive: true });
   if (conflicting) throw new AppError("This 9ance agent is already assigned to another CRM user.", 409, "NINEANCE_AGENT_ALREADY_ASSIGNED");
 
+  // 9ance expects the external CRM employee UUID in user_id.
+  await axios.post(
+    `https://crmapi.9ance.com/api/telephony/agents/${parsedAgentId.data}/assign/`,
+    { user_id: userId },
+    credentials(),
+  );
+
   if (current) {
     current.agentId = parsedAgentId.data;
     current.assignedBy = new Types.ObjectId(actorId);
@@ -124,6 +146,14 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
 
 export async function unassignNineanceAgent(userId: string) {
   if (!Types.ObjectId.isValid(userId)) throw new AppError("Invalid CRM user ID.", 400, "INVALID_USER_ID");
+  const existing = await NineanceAgentAssignment.findOne({ userId, isActive: true });
+  if (!existing) throw new AppError("No database-managed agent assignment was found for this user.", 404, "NINEANCE_ASSIGNMENT_NOT_FOUND");
+
+  await axios.post(
+    `https://crmapi.9ance.com/api/telephony/agents/${existing.agentId}/assign/`,
+    { user_id: null },
+    credentials(),
+  );
   const assignment = await NineanceAgentAssignment.findOneAndUpdate(
     { userId, isActive: true }, { $set: { isActive: false } }, { returnDocument: "after" },
   );
