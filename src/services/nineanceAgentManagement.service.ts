@@ -38,7 +38,7 @@ export async function listNineanceAgentManagement() {
   const [response, users, assignments] = await Promise.all([
     axios.get("https://crmapi.9ance.com/api/telephony/agents/?page_size=100", options),
     User.find({}).select("_id name email role isActive branches").populate("branches", "name").sort({ name: 1 }).lean(),
-    NineanceAgentAssignment.find({ isActive: true }).lean(),
+    NineanceAgentAssignment.find({}).lean(),
   ]);
   const rawAgents: unknown[] = Array.isArray(response.data)
     ? response.data
@@ -56,7 +56,7 @@ export async function listNineanceAgentManagement() {
   });
   const legacy = legacyAssignments();
   const assignmentByUser = new Map(assignments.map((item) => [String(item.userId), item]));
-  const dbAgentOwner = new Map(assignments.map((item) => [item.agentId, String(item.userId)]));
+  const dbAgentOwner = new Map(assignments.filter((item) => item.isActive).map((item) => [item.agentId, String(item.userId)]));
   const legacyAgentOwner = new Map(Object.entries(legacy).map(([userId, agentId]) => [agentId, userId]));
   return {
     users: users.map((user) => {
@@ -65,8 +65,8 @@ export async function listNineanceAgentManagement() {
       return {
         id: String(user._id), name: user.name, email: user.email, role: user.role,
         isActive: user.isActive, branches: user.branches,
-        agentId: assigned?.agentId || legacyAgentId || null,
-        assignmentSource: assigned ? "database" : legacyAgentId ? "legacy" : "unassigned",
+        agentId: assigned ? (assigned.isActive ? assigned.agentId : null) : legacyAgentId || null,
+        assignmentSource: assigned ? (assigned.isActive ? "database" : "unassigned") : legacyAgentId ? "legacy" : "unassigned",
       };
     }),
     agents: safeAgents.map((agent) => ({
