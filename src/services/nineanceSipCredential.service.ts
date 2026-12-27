@@ -114,3 +114,19 @@ export async function getVerifiedSipCredentials(userId: string) {
 export async function removeSipCredentials(userId: string) {
   await NineanceSipCredential.deleteOne({ userId });
 }
+
+
+export async function getSipCredentialsForRegistration(userId: string) {
+  const assignment = await NineanceAgentAssignment.findOne({ userId, isActive: true }).select("agentId").lean();
+  const credential = await NineanceSipCredential.findOne({ userId }).select("+encryptedPassword");
+  if (!assignment || !credential || credential.agentId !== assignment.agentId) {
+    throw new AppError("Save SIP details for your currently assigned 9ance agent first.", 409, "SIP_CONFIGURATION_MISMATCH");
+  }
+  return {
+    username: credential.sipUsername,
+    password: decrypt(credential.encryptedPassword),
+    aor: credential.sipUri,
+    websocket: credential.websocketUrl,
+    iceServers: [],
+  };
+}
