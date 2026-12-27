@@ -13,6 +13,10 @@ import { initSocket } from "./socket/index.js";
 
 const app = express();
 
+// Render terminates the public connection before forwarding one trusted proxy hop.
+// This lets express-rate-limit use the real client IP from X-Forwarded-For.
+app.set("trust proxy", 1);
+
 const server = http.createServer(app);
 
 // Initialize Socket.io with the HTTP server
