@@ -36,7 +36,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
 
     // Authenticate with the employee's own 9ance account. Credentials are
     // used only for this request and are never persisted or logged.
-    const { email, password } = parsed.data;
+    const { email, password: loginPassword } = parsed.data;
     const login = await axios.post("https://crmapi.9ance.com/api/auth/login/", {
       email,
       password,
