@@ -4,6 +4,7 @@ import { Types } from "mongoose";
 import { User } from "../models/User.js";
 import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { AppError } from "../utils/AppError.js";
+import { saveSipCredentials } from "./nineanceSipCredential.service.js";
 
 const agentIdSchema = z.uuid();
 const legacyMapSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema);
@@ -119,10 +120,26 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
   if (!user) throw new AppError("CRM user not found.", 404, "USER_NOT_FOUND");
   if (!user.isActive) throw new AppError("Activate the CRM user before assigning a calling agent.", 400, "USER_INACTIVE");
 
-  const exists = rawAgents.some((raw) =>
+  const selectedAgent = rawAgents.find((raw) =>
     !!raw && typeof raw === "object" && (raw as Record<string, unknown>).id === parsedAgentId.data
-      && (raw as Record<string, unknown>).is_active === true);
-  if (!exists) throw new AppError("This 9ance agent was not found or is inactive.", 400, "NINEANCE_AGENT_UNAVAILABLE");
+      && (raw as Record<string, unknown>).is_active === true) as Record<string, unknown> | undefined;
+  if (!selectedAgent) throw new AppError("This 9ance agent was not found or is inactive.", 400, "NINEANCE_AGENT_UNAVAILABLE");
+  const sipUsername = typeof selectedAgent.sip_username === "string" ? selectedAgent.sip_username.trim() : "";
+  if (!sipUsername || selectedAgent.agent_type !== "sip") {
+    throw new AppError("This 9ance agent does not have a usable SIP username.", 409, "NINEANCE_SIP_USERNAME_MISSING");
+  }
+  const sipDomain = process.env.NINEANCE_SIP_DOMAIN?.trim();
+  const websocketUrl = process.env.NINEANCE_SIP_WEBSOCKET_URL?.trim();
+  if (!sipDomain || !websocketUrl) {
+    throw new AppError("Set NINEANCE_SIP_DOMAIN and NINEANCE_SIP_WEBSOCKET_URL in the backend environment before assigning SIP agents.", 503, "NINEANCE_SIP_TRANSPORT_NOT_CONFIGURED");
+  }
+  let parsedWebsocket: URL;
+  try { parsedWebsocket = new URL(websocketUrl); } catch {
+    throw new AppError("NINEANCE_SIP_WEBSOCKET_URL is invalid.", 503, "NINEANCE_SIP_TRANSPORT_INVALID");
+  }
+  if (parsedWebsocket.protocol !== "wss:") {
+    throw new AppError("NINEANCE_SIP_WEBSOCKET_URL must use secure WSS.", 503, "NINEANCE_SIP_TRANSPORT_INVALID");
+  }
 
   const legacy = legacyAssignments();
   const legacyOwner = Object.entries(legacy).find(([legacyUserId, legacyAgentId]) =>
@@ -151,19 +168,29 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
   );
 
   try {
-    if (current) {
-      current.agentId = parsedAgentId.data;
-      current.assignedBy = new Types.ObjectId(actorId);
-      current.isActive = true;
-      await current.save();
-      return current;
-    }
-    return await NineanceAgentAssignment.create({
-      userId: new Types.ObjectId(userId),
-      agentId: parsedAgentId.data,
-      assignedBy: new Types.ObjectId(actorId),
-      isActive: true,
+    const assignment = current
+      ? await (async () => {
+          current.agentId = parsedAgentId.data;
+          current.assignedBy = new Types.ObjectId(actorId);
+          current.isActive = true;
+          return current.save();
+        })()
+      : await NineanceAgentAssignment.create({
+          userId: new Types.ObjectId(userId),
+          agentId: parsedAgentId.data,
+          assignedBy: new Types.ObjectId(actorId),
+          isActive: true,
+        });
+
+    // 9ance support confirmed that each SIP password is identical to its SIP username.
+    // Build the AOR from the configured provider domain; never infer it from the phone number.
+    await saveSipCredentials(userId, {
+      username: sipUsername,
+      password: sipUsername,
+      uri: `sip:${sipUsername}@${sipDomain}`,
+      websocketUrl,
     });
+    return assignment;
   } catch {
     // Compensate the provider assignment if CRM persistence fails.
     try {
