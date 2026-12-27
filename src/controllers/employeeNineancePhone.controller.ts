@@ -4,7 +4,7 @@ import { z } from "zod";
 import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { getTelephonySession } from "../services/telephony.service.js";
 
-const loginSchema = z.object({}).strict();
+const loginSchema = z.object({ email: z.string().trim().email(), password: z.string().min(1) }).strict();
 const uuidSchema = z.uuid();
 
 export const getEmployeeNineancePhoneController: RequestHandler = async (req, res, next) => {
@@ -12,7 +12,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
   try {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, message: "Your assigned DID could not be converted into a valid 9ance login." });
+      res.status(400).json({ success: false, message: "Enter your 9ance email address and password." });
       return;
     }
 
@@ -28,57 +28,18 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
       return;
     }
 
-    // Resolve the DID from the server-side 9ance agent mapping. Never trust a
-    // DID or login number submitted by the browser.
     const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
     if (!adminToken || /\s/.test(adminToken)) {
       res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
       return;
     }
-    const agentList = await axios.get("https://crmapi.9ance.com/api/telephony/agents/", {
-      headers: {
-        Authorization: `Bearer ${adminToken}`,
-        ...(process.env.NINEANCE_SERVICE_TOKEN?.trim() && { "X-Service-Token": process.env.NINEANCE_SERVICE_TOKEN.trim() }),
-      },
-      params: { page: 1, page_size: 100 },
-      timeout: 10000, maxRedirects: 0, maxContentLength: 1000000, validateStatus: () => true,
-    });
-    const agentRows = Array.isArray(agentList.data) ? agentList.data :
-      Array.isArray(agentList.data?.results) ? agentList.data.results : [];
-    const assignedAgent = agentRows.find((row: any) => row?.id === assignment.agentId);
-    const rawDid = [
-      assignedAgent?.effective_did,
-      assignedAgent?.effective_did?.number,
-      assignedAgent?.default_did,
-      assignedAgent?.default_did?.number,
-      assignedAgent?.default_did_number,
-    ].find((value) => typeof value === "string" && value.trim().length > 0);
-    if (assignedAgent && !rawDid) {
-      console.warn("[9ance] Assigned agent record has no DID in the currently supported fields.", {
-        agentFields: Object.keys(assignedAgent).sort(),
-        nestedObjectFields: Object.fromEntries(Object.entries(assignedAgent)
-          .filter(([, value]) => value && typeof value === "object" && !Array.isArray(value))
-          .map(([key, value]) => [key, Object.keys(value as Record<string, unknown>).sort()])),
-      });
-    }
-    const didDigits = typeof rawDid === "string" ? rawDid.replace(/\D/g, "") : "";
-    const nationalNumber = didDigits.startsWith("0091") ? didDigits.slice(4) :
-      didDigits.startsWith("91") && didDigits.length === 12 ? didDigits.slice(2) :
-      didDigits.startsWith("0") && didDigits.length === 11 ? didDigits.slice(1) : didDigits;
-    if (agentList.status < 200 || agentList.status >= 300 || !/^\d{10}$/.test(nationalNumber)) {
-      console.warn("[9ance] Could not resolve a valid assigned DID for employee SIP login.", {
-        httpStatus: agentList.status,
-        agentFound: Boolean(assignedAgent),
-        didPresent: Boolean(rawDid),
-        didDigitCount: didDigits.length,
-      });
-      res.status(409).json({ success: false, message: "A valid DID is not available for your assigned 9ance agent. Ask your administrator to check the agent mapping." });
-      return;
-    }
-    const didLoginId = `0${nationalNumber}`;
+
+    // Authenticate with the employee's own 9ance account. Credentials are
+    // used only for this request and are never persisted or logged.
+    const { email, password } = parsed.data;
     const login = await axios.post("https://crmapi.9ance.com/api/auth/login/", {
-      email: didLoginId,
-      password: didLoginId,
+      email,
+      password,
     }, {
       timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true,
     });
@@ -87,14 +48,14 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     if (login.status < 200 || login.status >= 300 || typeof accessToken !== "string" || !nineanceUserId.success) {
       const responseMessage = [login.data?.detail, login.data?.message, login.data?.error]
         .find((value) => typeof value === "string");
-      console.warn("[9ance] Employee DID login was rejected or returned an unexpected response.", {
+      console.warn("[9ance] Employee 9ance email login was rejected or returned an unexpected response.", {
         httpStatus: login.status,
         responseFields: login.data && typeof login.data === "object" ? Object.keys(login.data).sort() : [],
         accessTokenPresent: typeof accessToken === "string" && accessToken.length > 0,
         userIdPresent: typeof (login.data?.user_id ?? login.data?.user?.id) === "string",
         detail: typeof responseMessage === "string" ? responseMessage.slice(0, 180) : null,
       });
-      res.status(401).json({ success: false, message: "9ance DID login failed. Check the Render logs for the safe login diagnostic." });
+      res.status(401).json({ success: false, message: "9ance email/password login failed. Check the Render logs for the safe login diagnostic." });
       return;
     }
 
