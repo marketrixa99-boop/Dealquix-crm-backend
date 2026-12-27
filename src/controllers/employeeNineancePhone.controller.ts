@@ -48,6 +48,14 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const assignedAgent = agentRows.find((row: any) => row?.id === assignment.agentId);
     const rawDid = [assignedAgent?.effective_did, assignedAgent?.default_did_number]
       .find((value) => typeof value === "string" && value.trim().length > 0);
+    if (assignedAgent && !rawDid) {
+      console.warn("[9ance] Assigned agent record has no DID in the currently supported fields.", {
+        agentFields: Object.keys(assignedAgent).sort(),
+        nestedObjectFields: Object.fromEntries(Object.entries(assignedAgent)
+          .filter(([, value]) => value && typeof value === "object" && !Array.isArray(value))
+          .map(([key, value]) => [key, Object.keys(value as Record<string, unknown>).sort()])),
+      });
+    }
     const didDigits = typeof rawDid === "string" ? rawDid.replace(/\D/g, "") : "";
     const nationalNumber = didDigits.startsWith("0091") ? didDigits.slice(4) :
       didDigits.startsWith("91") && didDigits.length === 12 ? didDigits.slice(2) :
