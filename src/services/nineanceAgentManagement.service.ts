@@ -56,7 +56,36 @@ function legacyAssignments() {
 export async function syncNineanceAgents() {
   const options = credentials();
   const response = await axios.post("https://crmapi.9ance.com/api/telephony/agents/sync/", {}, options);
-  return response.data;
+  const [rawAgents, assignments] = await Promise.all([
+    fetchAllNineanceAgents(options),
+    NineanceAgentAssignment.find({ isActive: true }).select("userId agentId").lean(),
+  ]);
+  const sipDomain = process.env.NINEANCE_SIP_DOMAIN?.trim();
+  const websocketUrl = process.env.NINEANCE_SIP_WEBSOCKET_URL?.trim();
+  let credentialsUpdated = 0;
+
+  // Refresh credentials only for agents already assigned to a Dealquix employee.
+  // Never share an administrator's SIP identity across employee accounts.
+  for (const assignment of assignments) {
+    const agent = rawAgents.find((raw) =>
+      !!raw && typeof raw === "object"
+      && (raw as Record<string, unknown>).id === assignment.agentId
+      && (raw as Record<string, unknown>).is_active === true) as Record<string, unknown> | undefined;
+    const sipUsername = typeof agent?.sip_username === "string" ? agent.sip_username.trim() : "";
+    if (!agent || agent.agent_type !== "sip" || !sipUsername) continue;
+    if (!sipDomain || !websocketUrl) {
+      throw new AppError("Set NINEANCE_SIP_DOMAIN and NINEANCE_SIP_WEBSOCKET_URL in the backend environment to sync employee SIP credentials.", 503, "NINEANCE_SIP_TRANSPORT_NOT_CONFIGURED");
+    }
+    await saveSipCredentials(String(assignment.userId), {
+      username: sipUsername,
+      password: sipUsername,
+      uri: `sip:${sipUsername}@${sipDomain}`,
+      websocketUrl,
+    });
+    credentialsUpdated += 1;
+  }
+
+  return { ...response.data, sipCredentialsUpdated: credentialsUpdated };
 }
 
 export async function listNineanceAgentManagement() {
