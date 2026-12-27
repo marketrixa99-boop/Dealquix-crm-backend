@@ -36,7 +36,10 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
       return;
     }
     const agentList = await axios.get("https://crmapi.9ance.com/api/telephony/agents/", {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        ...(process.env.NINEANCE_SERVICE_TOKEN?.trim() && { "X-Service-Token": process.env.NINEANCE_SERVICE_TOKEN.trim() }),
+      },
       params: { page: 1, page_size: 100 },
       timeout: 10000, maxRedirects: 0, maxContentLength: 1000000, validateStatus: () => true,
     });
