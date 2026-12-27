@@ -4,10 +4,7 @@ import { z } from "zod";
 import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { getTelephonySession } from "../services/telephony.service.js";
 
-const loginSchema = z.object({
-  email: z.string().email().max(254),
-  password: z.string().min(1).max(512),
-});
+const loginSchema = z.object({}).strict();
 const uuidSchema = z.uuid();
 
 export const getEmployeeNineancePhoneController: RequestHandler = async (req, res, next) => {
@@ -15,7 +12,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
   try {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, message: "Enter your 9ance login email and password." });
+      res.status(400).json({ success: false, message: "Your assigned DID could not be converted into a valid 9ance login." });
       return;
     }
 
@@ -31,7 +28,42 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
       return;
     }
 
-    const login = await axios.post("https://crmapi.9ance.com/api/auth/login/", parsed.data, {
+    // Resolve the DID from the server-side 9ance agent mapping. Never trust a
+    // DID or login number submitted by the browser.
+    const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
+    if (!adminToken || /\s/.test(adminToken)) {
+      res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
+      return;
+    }
+    const agentList = await axios.get("https://crmapi.9ance.com/api/telephony/agents/", {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      params: { page: 1, page_size: 100 },
+      timeout: 10000, maxRedirects: 0, maxContentLength: 1000000, validateStatus: () => true,
+    });
+    const agentRows = Array.isArray(agentList.data) ? agentList.data :
+      Array.isArray(agentList.data?.results) ? agentList.data.results : [];
+    const assignedAgent = agentRows.find((row: any) => row?.id === assignment.agentId);
+    const rawDid = [assignedAgent?.effective_did, assignedAgent?.default_did_number]
+      .find((value) => typeof value === "string" && value.trim().length > 0);
+    const didDigits = typeof rawDid === "string" ? rawDid.replace(/\D/g, "") : "";
+    const nationalNumber = didDigits.startsWith("0091") ? didDigits.slice(4) :
+      didDigits.startsWith("91") && didDigits.length === 12 ? didDigits.slice(2) :
+      didDigits.startsWith("0") && didDigits.length === 11 ? didDigits.slice(1) : didDigits;
+    if (agentList.status < 200 || agentList.status >= 300 || !/^\d{10}$/.test(nationalNumber)) {
+      console.warn("[9ance] Could not resolve a valid assigned DID for employee SIP login.", {
+        httpStatus: agentList.status,
+        agentFound: Boolean(assignedAgent),
+        didPresent: Boolean(rawDid),
+        didDigitCount: didDigits.length,
+      });
+      res.status(409).json({ success: false, message: "A valid DID is not available for your assigned 9ance agent. Ask your administrator to check the agent mapping." });
+      return;
+    }
+    const didLoginId = `0${nationalNumber}`;
+    const login = await axios.post("https://crmapi.9ance.com/api/auth/login/", {
+      email: didLoginId,
+      password: didLoginId,
+    }, {
       timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true,
     });
     const accessToken = login.data?.access;
@@ -66,11 +98,6 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
 
     // Reconcile the provider's CRM-user mapping using the UUID returned by the
     // employee's own authenticated login, never the MongoDB ObjectId.
-    const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
-    if (!adminToken || /\\s/.test(adminToken)) {
-      res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
-      return;
-    }
     const mapped = await axios.post(
       `https://crmapi.9ance.com/api/telephony/agents/${assignment.agentId}/assign/`,
       { user_id: nineanceUserId.data },
