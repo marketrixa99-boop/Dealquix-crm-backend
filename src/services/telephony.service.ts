@@ -14,7 +14,7 @@ const duplicateKey = (error: unknown) => (error as { code?: number })?.code === 
 export async function getTelephonySession(userId: string) {
   const [config, agent] = await Promise.all([getNineanceConfiguration(userId), User.findById(userId).select("isActive").lean()]);
   const extension = config?.agentId ? "Assigned" : null;
-  return { provider: "9ance", configured: !!config, enabled: !!config, extension, browserPhone: false, canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS };
+  return { provider: "9ance", configured: !!config, enabled: !!config, extension, browserPhone: Boolean(config?.agentId && agent?.isActive), canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS };
 }
 function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string }) {
   if (log.callStatus === "requested") return { accepted: true, status: "requested", number: log.toNumber, message: "Call request sent to 9ance. Check your agent phone.", cooldownSeconds: CALL_COOLDOWN_SECONDS };
