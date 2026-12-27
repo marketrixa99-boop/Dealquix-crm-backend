@@ -63,13 +63,17 @@ export async function saveSipCredentials(userId: string, input: { username: stri
   try {
     const current = await NineanceSipCredential.findOne({ userId }).select("+encryptedPassword");
     if (current) {
+      const credentialsChanged = current.agentId !== assignment.agentId
+        || current.sipUsername !== parsed.username
+        || current.sipUri !== parsed.uri
+        || current.websocketUrl !== parsed.websocketUrl;
       current.agentId = assignment.agentId;
       current.sipUsername = parsed.username;
       current.normalizedSipUsername = parsed.normalized;
       current.encryptedPassword = encryptedPassword;
       current.sipUri = parsed.uri;
       current.websocketUrl = parsed.websocketUrl;
-      current.verifiedAt = undefined;
+      if (credentialsChanged) current.verifiedAt = undefined;
       await current.save();
     } else {
       await NineanceSipCredential.create({
