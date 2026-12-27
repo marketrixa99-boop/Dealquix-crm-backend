@@ -70,10 +70,10 @@ function configuredSipWebsocketUrl() {
     throw new AppError("NINEANCE_SIP_WEBSOCKET_URL must use secure WSS.", 503, "NINEANCE_SIP_TRANSPORT_INVALID");
   }
   if (url.pathname === "" || url.pathname === "/") url.pathname = "/ws";
-  if (url.pathname.replace(/\\/+$/, "") !== "/ws") {
+  if (url.pathname.replace(/\/+$/, "") !== "/ws") {
     throw new AppError("NINEANCE_SIP_WEBSOCKET_URL must use the /ws path.", 503, "NINEANCE_SIP_WEBSOCKET_PATH_INVALID");
   }
-  return url.toString().replace(/\\/$/, "");
+  return url.toString().replace(/\/$/, "");
 }
 
 export async function syncNineanceAgents() {
