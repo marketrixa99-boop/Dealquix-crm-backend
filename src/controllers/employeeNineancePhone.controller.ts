@@ -64,6 +64,24 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
       return;
     }
 
+    // Reconcile the provider's CRM-user mapping using the UUID returned by the
+    // employee's own authenticated login, never the MongoDB ObjectId.
+    const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
+    if (!adminToken || /\\s/.test(adminToken)) {
+      res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
+      return;
+    }
+    const mapped = await axios.post(
+      `https://crmapi.9ance.com/api/telephony/agents/${assignment.agentId}/assign/`,
+      { user_id: nineanceUserId.data },
+      { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true },
+    );
+    if (mapped.status < 200 || mapped.status >= 300) {
+      console.error("[9ance] Could not reconcile employee UUID mapping.", { httpStatus: mapped.status, agentIdSuffix: assignment.agentId.slice(-6) });
+      res.status(502).json({ success: false, message: "SIP details were found, but 9ance could not confirm the employee mapping. Contact your administrator." });
+      return;
+    }
+
     const dialer = await axios.get("https://crmapi.9ance.com/api/telephony/dialer/config/", {
       headers, timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true,
     });
@@ -89,24 +107,6 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const websocket = typeof ws?.url === "string" ? ws.url : "";
     if (!username || !password || !aor.startsWith("sip:") || !websocket.startsWith("wss://")) {
       res.status(409).json({ success: false, message: "9ance returned an incomplete SIP configuration.", blockers: ["sip_configuration_incomplete"] });
-      return;
-    }
-
-    // Reconcile the provider's CRM-user mapping using the UUID returned by the
-    // employee's own authenticated login, never the MongoDB ObjectId.
-    const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
-    if (!adminToken || /\\s/.test(adminToken)) {
-      res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
-      return;
-    }
-    const mapped = await axios.post(
-      `https://crmapi.9ance.com/api/telephony/agents/${assignment.agentId}/assign/`,
-      { user_id: nineanceUserId.data },
-      { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true },
-    );
-    if (mapped.status < 200 || mapped.status >= 300) {
-      console.error("[9ance] Could not reconcile employee UUID mapping.", { httpStatus: mapped.status, agentIdSuffix: assignment.agentId.slice(-6) });
-      res.status(502).json({ success: false, message: "SIP details were found, but 9ance could not confirm the employee mapping. Contact your administrator." });
       return;
     }
 
