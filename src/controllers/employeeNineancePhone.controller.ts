@@ -48,12 +48,24 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     if (login.status < 200 || login.status >= 300 || typeof accessToken !== "string" || !nineanceUserId.success) {
       const responseMessage = [login.data?.detail, login.data?.message, login.data?.error]
         .find((value) => typeof value === "string");
+      const rawDetails: unknown = login.data?.details;
+      const safeDetails = Array.isArray(rawDetails)
+        ? rawDetails.slice(0, 10).map((entry: unknown) => {
+            const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+            const path = Array.isArray(item.path) ? item.path.filter((part: unknown) => typeof part === "string").slice(0, 6) : Array.isArray(item.loc) ? item.loc.filter((part: unknown) => typeof part === "string").slice(0, 6) : undefined;
+            const message = typeof item.message === "string" ? item.message : typeof item.msg === "string" ? item.msg : undefined;
+            return { field: typeof item.field === "string" ? item.field : undefined, path, message: message?.slice(0, 180), type: typeof item.type === "string" ? item.type : undefined };
+          })
+        : rawDetails && typeof rawDetails === "object"
+          ? { fields: Object.keys(rawDetails as Record<string, unknown>).sort() }
+          : typeof rawDetails === "string" ? rawDetails.slice(0, 300) : null;
       console.warn("[9ance] Employee 9ance email login was rejected or returned an unexpected response.", {
         httpStatus: login.status,
         responseFields: login.data && typeof login.data === "object" ? Object.keys(login.data).sort() : [],
         accessTokenPresent: typeof accessToken === "string" && accessToken.length > 0,
         userIdPresent: typeof (login.data?.user_id ?? login.data?.user?.id) === "string",
         detail: typeof responseMessage === "string" ? responseMessage.slice(0, 180) : null,
+        validationDetails: safeDetails,
       });
       res.status(401).json({ success: false, message: "9ance email/password login failed. Check the Render logs for the safe login diagnostic." });
       return;
