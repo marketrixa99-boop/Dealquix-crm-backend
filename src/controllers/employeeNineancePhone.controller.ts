@@ -46,8 +46,13 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const agentRows = Array.isArray(agentList.data) ? agentList.data :
       Array.isArray(agentList.data?.results) ? agentList.data.results : [];
     const assignedAgent = agentRows.find((row: any) => row?.id === assignment.agentId);
-    const rawDid = [assignedAgent?.effective_did, assignedAgent?.default_did_number]
-      .find((value) => typeof value === "string" && value.trim().length > 0);
+    const rawDid = [
+      assignedAgent?.effective_did,
+      assignedAgent?.effective_did?.number,
+      assignedAgent?.default_did,
+      assignedAgent?.default_did?.number,
+      assignedAgent?.default_did_number,
+    ].find((value) => typeof value === "string" && value.trim().length > 0);
     if (assignedAgent && !rawDid) {
       console.warn("[9ance] Assigned agent record has no DID in the currently supported fields.", {
         agentFields: Object.keys(assignedAgent).sort(),
