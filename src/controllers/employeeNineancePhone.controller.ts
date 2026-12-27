@@ -43,7 +43,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const agentRows = Array.isArray(agentList.data) ? agentList.data :
       Array.isArray(agentList.data?.results) ? agentList.data.results : [];
     const assignedAgent = agentRows.find((row: any) => row?.id === assignment.agentId);
-    const rawDid = [assignedAgent?.effective_did, assignedAgent?.default_did_number, assignedAgent?.did, assignedAgent?.phone]
+    const rawDid = [assignedAgent?.effective_did, assignedAgent?.default_did_number]
       .find((value) => typeof value === "string" && value.trim().length > 0);
     const didDigits = typeof rawDid === "string" ? rawDid.replace(/\D/g, "") : "";
     const nationalNumber = didDigits.startsWith("0091") ? didDigits.slice(4) :
