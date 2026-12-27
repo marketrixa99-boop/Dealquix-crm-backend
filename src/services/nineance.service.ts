@@ -31,9 +31,13 @@ export async function getNineanceConfiguration(userId: string) {
 export type Configuration = NonNullable<Awaited<ReturnType<typeof getNineanceConfiguration>>>;
 
 export async function requestNineanceCall(config: Configuration, agentId: string, number: string) {
+  // 9ance expects Indian destination numbers without the +91 country prefix.
+  // Keep the CRM's canonical number unchanged; strip 91 only for 12-digit
+  // Indian numbers (91 + a 10-digit national number) sent to the provider.
+  const providerNumber = /^91\\d{10}$/.test(number) ? number.slice(2) : number;
   const response = await axios.post(
     "https://crmapi.9ance.com/api/telephony/calls/click-to-call/",
-    { customer_number: number, agent_id: agentId },
+    { customer_number: providerNumber, agent_id: agentId },
     {
       headers: {
         Authorization: `Bearer ${config.token}`,
