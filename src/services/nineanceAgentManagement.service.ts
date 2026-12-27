@@ -135,6 +135,14 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
   const conflicting = await NineanceAgentAssignment.findOne({ agentId: parsedAgentId.data, userId: { $ne: userId }, isActive: true });
   if (conflicting) throw new AppError("This 9ance agent is already assigned to another CRM user.", 409, "NINEANCE_AGENT_ALREADY_ASSIGNED");
 
+  // Set the agent to ready by default before linking it to the CRM employee.
+  // This updates availability only; it does not change SIP identity/configuration.
+  await axios.post(
+    `https://crmapi.9ance.com/api/telephony/agents/${parsedAgentId.data}/status/`,
+    { status: "ready" },
+    credentials(),
+  );
+
   // 9ance expects the external CRM employee UUID in user_id.
   await axios.post(
     `https://crmapi.9ance.com/api/telephony/agents/${parsedAgentId.data}/assign/`,
