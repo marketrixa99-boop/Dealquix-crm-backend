@@ -29,7 +29,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     }
 
     const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
-    if (!adminToken || /\\s/.test(adminToken)) {
+    if (!adminToken || /\s/.test(adminToken)) {
       res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
       return;
     }
