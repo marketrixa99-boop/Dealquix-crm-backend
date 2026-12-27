@@ -4,9 +4,7 @@ import { z } from "zod";
 import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { getTelephonySession } from "../services/telephony.service.js";
 
-const loginSchema = z.object({
-  loginId: z.string().regex(/^0\d{10}$/, "Invalid DID-derived login ID."),
-});
+const loginSchema = z.object({}).strict();
 const uuidSchema = z.uuid();
 
 export const getEmployeeNineancePhoneController: RequestHandler = async (req, res, next) => {
