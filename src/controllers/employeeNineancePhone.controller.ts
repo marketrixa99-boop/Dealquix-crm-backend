@@ -39,7 +39,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const { email, password: loginPassword } = parsed.data;
     const login = await axios.post("https://crmapi.9ance.com/api/auth/login/", {
       email,
-      password,
+      password: loginPassword,
     }, {
       timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true,
     });
