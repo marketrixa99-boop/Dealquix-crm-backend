@@ -49,15 +49,21 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
       const responseMessage = [login.data?.detail, login.data?.message, login.data?.error]
         .find((value) => typeof value === "string");
       const rawDetails: unknown = login.data?.details;
-      const safeDetails = Array.isArray(rawDetails)
-        ? rawDetails.slice(0, 10).map((entry: unknown) => {
-            const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
-            const path = Array.isArray(item.path) ? item.path.filter((part: unknown) => typeof part === "string").slice(0, 6) : Array.isArray(item.loc) ? item.loc.filter((part: unknown) => typeof part === "string").slice(0, 6) : undefined;
-            const message = typeof item.message === "string" ? item.message : typeof item.msg === "string" ? item.msg : undefined;
-            return { field: typeof item.field === "string" ? item.field : undefined, path, message: message?.slice(0, 180), type: typeof item.type === "string" ? item.type : undefined };
-          })
-        : rawDetails && typeof rawDetails === "object"
-          ? { fields: Object.keys(rawDetails as Record<string, unknown>).sort() }
+      const detailObject = rawDetails && typeof rawDetails === "object" && !Array.isArray(rawDetails)
+        ? rawDetails as Record<string, unknown>
+        : null;
+      const nonFieldErrors = detailObject?.non_field_errors;
+      const safeNonFieldErrors = Array.isArray(nonFieldErrors)
+        ? nonFieldErrors.slice(0, 5).map((entry: unknown) => typeof entry === "string" ? entry.slice(0, 180) : entry && typeof entry === "object" ? Object.keys(entry as Record<string, unknown>).sort() : typeof entry)
+        : typeof nonFieldErrors === "string" ? nonFieldErrors.slice(0, 180) : undefined;
+      const safeDetails = detailObject
+        ? { fields: Object.keys(detailObject).sort(), non_field_errors: safeNonFieldErrors }
+        : Array.isArray(rawDetails)
+          ? rawDetails.slice(0, 10).map((entry: unknown) => {
+              const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+              const message = typeof item.message === "string" ? item.message : typeof item.msg === "string" ? item.msg : undefined;
+              return { message: message?.slice(0, 180), type: typeof item.type === "string" ? item.type : undefined };
+            })
           : typeof rawDetails === "string" ? rawDetails.slice(0, 300) : null;
       console.warn("[9ance] Employee 9ance email login was rejected or returned an unexpected response.", {
         httpStatus: login.status,
