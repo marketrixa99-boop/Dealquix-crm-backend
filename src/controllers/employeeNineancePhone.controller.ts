@@ -5,7 +5,7 @@ import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { getTelephonySession } from "../services/telephony.service.js";
 
 const loginSchema = z.object({
-  loginId: z.string().regex(/^0\\d{10}$/, "Invalid DID-derived login ID."),
+  loginId: z.string().regex(/^0\d{10}$/, "Invalid DID-derived login ID."),
 });
 const uuidSchema = z.uuid();
 
@@ -33,7 +33,7 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     // Resolve the DID from the server-side 9ance agent mapping. Never trust a
     // DID or login number submitted by the browser.
     const adminToken = process.env.NINEANCE_ACCESS_TOKEN?.trim();
-    if (!adminToken || /\\s/.test(adminToken)) {
+    if (!adminToken || /\s/.test(adminToken)) {
       res.status(503).json({ success: false, message: "9ance administration credentials are not configured." });
       return;
     }
@@ -47,11 +47,11 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const assignedAgent = agentRows.find((row: any) => row?.id === assignment.agentId);
     const rawDid = [assignedAgent?.effective_did, assignedAgent?.default_did_number, assignedAgent?.did, assignedAgent?.phone]
       .find((value) => typeof value === "string" && value.trim().length > 0);
-    const didDigits = typeof rawDid === "string" ? rawDid.replace(/\\D/g, "") : "";
+    const didDigits = typeof rawDid === "string" ? rawDid.replace(/\D/g, "") : "";
     const nationalNumber = didDigits.startsWith("0091") ? didDigits.slice(4) :
       didDigits.startsWith("91") && didDigits.length === 12 ? didDigits.slice(2) :
       didDigits.startsWith("0") && didDigits.length === 11 ? didDigits.slice(1) : didDigits;
-    if (agentList.status < 200 || agentList.status >= 300 || !/^\\d{10}$/.test(nationalNumber)) {
+    if (agentList.status < 200 || agentList.status >= 300 || !/^\d{10}$/.test(nationalNumber)) {
       console.warn("[9ance] Could not resolve a valid assigned DID for employee SIP login.", {
         httpStatus: agentList.status,
         agentFound: Boolean(assignedAgent),
