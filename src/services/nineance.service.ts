@@ -125,15 +125,24 @@ export function isBrowserPhoneAgent(agentId?: string) {
 }
 
 const browserDialerConfig = z.object({
-  ready: z.boolean(),
+  // The primary dialer endpoint uses ready; the alternative softphone endpoint
+  // uses enabled plus web_dialer_enabled/browser_phone.
+  ready: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  web_dialer_enabled: z.boolean().optional(),
+  browser_phone: z.union([z.boolean(), z.record(z.string(), z.unknown())]).optional(),
   blockers: z.array(z.string()).default([]),
   mode: z.string().optional(),
+  provider: z.string().optional(),
   agent: z.object({ id: z.uuid() }).passthrough().optional(),
+  agent_id: z.uuid().optional(),
   sip: z.object({
     username: sipUsername,
     password: z.string().min(1).max(512),
     uri: z.string().min(1).max(255).refine((value) => value.startsWith("sip:"), "Invalid SIP URI"),
-    server: z.string().min(1).max(255),
+    // The softphone-config shape may omit server; SIP.js uses the supplied URI
+    // and WebSocket URL, so this field is not required by the browser client.
+    server: z.string().min(1).max(255).optional(),
     display_name: z.string().optional(),
   }).passthrough().optional(),
   ws: z.object({ url: secureWebSocketUrl }).passthrough().optional(),
@@ -193,16 +202,23 @@ export async function getBrowserPhone(config: Configuration): Promise<BrowserPho
         continue;
       }
       const data = parsed.data;
-      if (!data.ready) {
+      const ready = data.ready ?? data.enabled ?? false;
+      const browserPhoneDisabled =
+        data.web_dialer_enabled === false ||
+        data.browser_phone === false;
+      if (!ready || browserPhoneDisabled) {
         console.warn("[9ance] Browser dialer is not ready for the provider agent.", {
           endpoint: path,
           blockers: data.blockers,
+          enabled: data.enabled ?? null,
+          webDialerEnabled: data.web_dialer_enabled ?? null,
+          browserPhoneEnabled: typeof data.browser_phone === "boolean" ? data.browser_phone : null,
           mode: data.mode ?? null,
         });
         blockers.push(...data.blockers);
         continue;
       }
-      if (data.mode !== "sip") {
+      if (data.mode && data.mode !== "sip") {
         console.warn("[9ance] Browser dialer returned an unsupported mode.", {
           endpoint: path,
           mode: data.mode ?? null,
@@ -210,12 +226,13 @@ export async function getBrowserPhone(config: Configuration): Promise<BrowserPho
         blockers.push("unsupported_dialer_mode");
         continue;
       }
-      if (!data.agent?.id || data.agent.id !== config.agentId) {
+      const returnedAgentId = data.agent?.id ?? data.agent_id;
+      if (!returnedAgentId || returnedAgentId !== config.agentId) {
         console.warn("[9ance] Browser dialer agent identity did not match the CRM assignment.", {
           endpoint: path,
           expectedAgentIdSuffix: config.agentId.slice(-6),
-          providerAgentIdSuffix: data.agent?.id?.slice(-6) ?? null,
-          providerAgentIdPresent: Boolean(data.agent?.id),
+          providerAgentIdSuffix: returnedAgentId?.slice(-6) ?? null,
+          providerAgentIdPresent: Boolean(returnedAgentId),
         });
         blockers.push("agent_identity_mismatch");
         continue;
