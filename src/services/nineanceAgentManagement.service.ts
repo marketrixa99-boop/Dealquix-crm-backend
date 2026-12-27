@@ -4,7 +4,7 @@ import { Types } from "mongoose";
 import { User } from "../models/User.js";
 import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { AppError } from "../utils/AppError.js";
-import { saveSipCredentials } from "./nineanceSipCredential.service.js";
+import { removeSipCredentials, saveSipCredentials } from "./nineanceSipCredential.service.js";
 
 const agentIdSchema = z.uuid();
 const legacyMapSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema);
@@ -228,6 +228,7 @@ export async function unassignNineanceAgent(userId: string) {
       { userId, isActive: true }, { $set: { isActive: false } }, { returnDocument: "after" },
     );
     if (!assignment) throw new Error("Assignment record disappeared during unassignment.");
+    await removeSipCredentials(userId);
     return assignment;
   } catch {
     // Restore the provider mapping if the CRM could not persist the unassignment.
