@@ -168,24 +168,52 @@ export async function getBrowserPhone(config: Configuration): Promise<BrowserPho
         validateStatus: () => true,
       });
       if (response.status < 200 || response.status >= 300) {
+        console.warn("[9ance] Browser dialer endpoint returned a non-success status.", {
+          endpoint: path,
+          httpStatus: response.status,
+          responseKeys: response.data && typeof response.data === "object" ? Object.keys(response.data) : [],
+        });
         blockers.push("provider_request_failed");
         continue;
       }
       const parsed = browserDialerConfig.safeParse(response.data);
       if (!parsed.success) {
+        console.warn("[9ance] Browser dialer response did not match the documented schema.", {
+          endpoint: path,
+          responseKeys: response.data && typeof response.data === "object" ? Object.keys(response.data) : [],
+          validationIssues: parsed.error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            code: issue.code,
+          })),
+        });
         blockers.push("provider_response_invalid");
         continue;
       }
       const data = parsed.data;
       if (!data.ready) {
+        console.warn("[9ance] Browser dialer is not ready for the provider agent.", {
+          endpoint: path,
+          blockers: data.blockers,
+          mode: data.mode ?? null,
+        });
         blockers.push(...data.blockers);
         continue;
       }
       if (data.mode !== "sip") {
+        console.warn("[9ance] Browser dialer returned an unsupported mode.", {
+          endpoint: path,
+          mode: data.mode ?? null,
+        });
         blockers.push("unsupported_dialer_mode");
         continue;
       }
       if (!data.agent?.id || data.agent.id !== config.agentId) {
+        console.warn("[9ance] Browser dialer agent identity did not match the CRM assignment.", {
+          endpoint: path,
+          expectedAgentIdSuffix: config.agentId.slice(-6),
+          providerAgentIdSuffix: data.agent?.id?.slice(-6) ?? null,
+          providerAgentIdPresent: Boolean(data.agent?.id),
+        });
         blockers.push("agent_identity_mismatch");
         continue;
       }
