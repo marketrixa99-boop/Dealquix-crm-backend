@@ -53,6 +53,29 @@ function legacyAssignments() {
   }
 }
 
+/**
+ * Normalize the provider WebSocket endpoint. Some Render configurations may
+ * contain only the host/root URL; 9ance's browser SIP endpoint requires /ws.
+ */
+function configuredSipWebsocketUrl() {
+  const value = process.env.NINEANCE_SIP_WEBSOCKET_URL?.trim();
+  if (!value) {
+    throw new AppError("Set NINEANCE_SIP_WEBSOCKET_URL in the backend environment.", 503, "NINEANCE_SIP_TRANSPORT_NOT_CONFIGURED");
+  }
+  let url: URL;
+  try { url = new URL(value); } catch {
+    throw new AppError("NINEANCE_SIP_WEBSOCKET_URL is invalid.", 503, "NINEANCE_SIP_TRANSPORT_INVALID");
+  }
+  if (url.protocol !== "wss:") {
+    throw new AppError("NINEANCE_SIP_WEBSOCKET_URL must use secure WSS.", 503, "NINEANCE_SIP_TRANSPORT_INVALID");
+  }
+  if (url.pathname === "" || url.pathname === "/") url.pathname = "/ws";
+  if (url.pathname.replace(/\\/+$/, "") !== "/ws") {
+    throw new AppError("NINEANCE_SIP_WEBSOCKET_URL must use the /ws path.", 503, "NINEANCE_SIP_WEBSOCKET_PATH_INVALID");
+  }
+  return url.toString().replace(/\\/$/, "");
+}
+
 export async function syncNineanceAgents() {
   const options = credentials();
   const response = await axios.post("https://crmapi.9ance.com/api/telephony/agents/sync/", {}, options);
@@ -61,7 +84,7 @@ export async function syncNineanceAgents() {
     NineanceAgentAssignment.find({ isActive: true }).select("userId agentId").lean(),
   ]);
   const sipDomain = process.env.NINEANCE_SIP_DOMAIN?.trim();
-  const websocketUrl = process.env.NINEANCE_SIP_WEBSOCKET_URL?.trim();
+  const websocketUrl = configuredSipWebsocketUrl();
   let credentialsUpdated = 0;
 
   // Refresh credentials only for agents already assigned to a Dealquix employee.
