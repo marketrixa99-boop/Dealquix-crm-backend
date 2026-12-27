@@ -148,6 +148,9 @@ export type BrowserPhoneResult =
   | { ready: true; phone: { username: string; password: string; aor: string; websocket: string; iceServers: RTCIceServer[] } };
 
 export async function getBrowserPhone(config: Configuration): Promise<BrowserPhoneResult> {
+  if (!config.agentId) {
+    return { ready: false, blockers: ["agent_assignment_missing"] };
+  }
   // Try both documented per-agent endpoints. Never return credentials unless the
   // provider confirms that the returned agent is the CRM user's assigned agent.
   const endpoints = [
