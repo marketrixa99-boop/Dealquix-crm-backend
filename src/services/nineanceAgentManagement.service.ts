@@ -181,7 +181,7 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
     throw new AppError("This 9ance agent does not have a usable SIP username.", 409, "NINEANCE_SIP_USERNAME_MISSING");
   }
   const sipDomain = process.env.NINEANCE_SIP_DOMAIN?.trim();
-  const websocketUrl = process.env.NINEANCE_SIP_WEBSOCKET_URL?.trim();
+  const websocketUrl = configuredSipWebsocketUrl();
   if (!sipDomain || !websocketUrl) {
     throw new AppError("Set NINEANCE_SIP_DOMAIN and NINEANCE_SIP_WEBSOCKET_URL in the backend environment before assigning SIP agents.", 503, "NINEANCE_SIP_TRANSPORT_NOT_CONFIGURED");
   }
