@@ -37,7 +37,21 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const accessToken = login.data?.access;
     const nineanceUserId = uuidSchema.safeParse(login.data?.user_id ?? login.data?.user?.id);
     if (login.status < 200 || login.status >= 300 || typeof accessToken !== "string" || !nineanceUserId.success) {
-      res.status(401).json({ success: false, message: "9ance login failed. Check your individual 9ance email and password." });
+      const responseKeys = login.data && typeof login.data === "object" ? Object.keys(login.data).slice(0, 30) : [];
+      console.warn("[9ance] Employee login was not accepted or returned an unexpected response.", {
+        httpStatus: login.status,
+        responseKeys,
+        accessTokenPresent: typeof accessToken === "string" && accessToken.length > 0,
+        userIdPresent: typeof (login.data?.user_id ?? login.data?.user?.id) === "string",
+        responseMessage: typeof login.data?.detail === "string" ? login.data.detail.slice(0, 180) :
+          typeof login.data?.message === "string" ? login.data.message.slice(0, 180) : null,
+      });
+      res.status(login.status === 401 || login.status === 400 ? 401 : 502).json({
+        success: false,
+        message: login.status === 401 || login.status === 400
+          ? "9ance rejected this login. Confirm the employee's 9ance dashboard email and password."
+          : "9ance login service returned an unexpected response. Please contact your administrator.",
+      });
       return;
     }
 
