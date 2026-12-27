@@ -104,7 +104,10 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     const mapped = await axios.post(
       `https://crmapi.9ance.com/api/telephony/agents/${assignment.agentId}/assign/`,
       { user_id: nineanceUserId.data },
-      { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true },
+      { headers: {
+        Authorization: `Bearer ${adminToken}`,
+        ...(process.env.NINEANCE_SERVICE_TOKEN?.trim() && { "X-Service-Token": process.env.NINEANCE_SERVICE_TOKEN.trim() }),
+      }, timeout: 10000, maxRedirects: 0, maxContentLength: 65536, validateStatus: () => true },
     );
     if (mapped.status < 200 || mapped.status >= 300) {
       console.error("[9ance] Could not reconcile employee UUID mapping.", { httpStatus: mapped.status, agentIdSuffix: assignment.agentId.slice(-6) });
