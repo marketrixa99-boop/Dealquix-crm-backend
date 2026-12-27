@@ -48,14 +48,14 @@ export const getEmployeeNineancePhoneController: RequestHandler = async (req, re
     if (login.status < 200 || login.status >= 300 || typeof accessToken !== "string" || !nineanceUserId.success) {
       const responseMessage = [login.data?.detail, login.data?.message, login.data?.error]
         .find((value) => typeof value === "string");
-      console.warn("[9ance] Employee DID login was rejected or returned an unexpected response.", {
+      console.warn("[9ance] Employee 9ance email login was rejected or returned an unexpected response.", {
         httpStatus: login.status,
         responseFields: login.data && typeof login.data === "object" ? Object.keys(login.data).sort() : [],
         accessTokenPresent: typeof accessToken === "string" && accessToken.length > 0,
         userIdPresent: typeof (login.data?.user_id ?? login.data?.user?.id) === "string",
         detail: typeof responseMessage === "string" ? responseMessage.slice(0, 180) : null,
       });
-      res.status(401).json({ success: false, message: "9ance DID login failed. Check the Render logs for the safe login diagnostic." });
+      res.status(401).json({ success: false, message: "9ance email/password login failed. Check the Render logs for the safe login diagnostic." });
       return;
     }
 
