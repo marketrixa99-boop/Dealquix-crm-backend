@@ -85,7 +85,7 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   return {
     status: response.status === 200 && response.data?.success === false ? 400 : response.status,
     callId: callId.success ? callId.data : undefined,
-    providerCallId: callId.success ? parseProviderCallId(responseData.provider_call_id) : undefined,
+    providerCallId: callId.success ? parseProviderCallId(responseData.provider_call_id) : undefined,\n    fromNumber: parseProviderPhoneNumber(responseData.from_number) || parseProviderPhoneNumber(responseData.did_number),
     diagnostics: {
       httpStatus: response.status,
       hasConfirmedSuccess: responseData.success === true,
@@ -96,7 +96,7 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   };
 }
 
-export function parseProviderCallId(value: unknown) {
+export function parseProviderPhoneNumber(value: unknown) {\n  if (typeof value !== "string") return undefined;\n  const normalized = value.trim();\n  return normalized.length > 0 && normalized.length <= 32 && /^[+\\d*#(). -]+$/.test(normalized) ? normalized : undefined;\n}\n\nexport function parseProviderCallId(value: unknown) {
   return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : undefined;
 }
 
