@@ -8,7 +8,7 @@ const agentsSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema)
 export async function getNineanceConfiguration(userId: string) {
   const token = process.env.NINEANCE_ACCESS_TOKEN?.trim();
   const serviceToken = process.env.NINEANCE_SERVICE_TOKEN?.trim();
-  if (!token || /\\s/.test(token) || (serviceToken && /\\s/.test(serviceToken))) return null;
+  if (!token || /\s/.test(token) || (serviceToken && /\s/.test(serviceToken))) return null;
   try {
     const assignment = await NineanceAgentAssignment.findOne({ userId }).select("agentId isActive didNumber").lean();
     let legacyAgentId: string | undefined;
@@ -35,10 +35,10 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   // 9ance expects Indian destination numbers without the +91 country prefix.
   // Keep the CRM's canonical number unchanged; strip 91 only for 12-digit
   // Indian numbers (91 + a 10-digit national number) sent to the provider.
-  const providerNumber = /^91\\d{10}$/.test(number) ? number.slice(2) : number;
+  const providerNumber = /^91\d{10}$/.test(number) ? number.slice(2) : number;
   console.info("[9ance] Click-to-call number formatting.", {
     crmNumberLength: number.length,
-    crmNumberHas91Prefix: /^91\\d{10}$/.test(number),
+    crmNumberHas91Prefix: /^91\d{10}$/.test(number),
     providerNumberLength: providerNumber.length,
     providerNumberHas91Prefix: /^91/.test(providerNumber),
     countryCodeRemoved: providerNumber.length !== number.length,
@@ -78,7 +78,7 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   });
   // 9ance documents a 200 acknowledgement, but production may return a 202 call record.
   const documentedAck = response.status === 200 && responseData.success === true;
-  const acceptedCallRecord = response.status === 202 && responseData.status === "initiated";
+  const acceptedCallRecord = response.status === 202 && responseData.status === "initiated" && responseData.success !== false;
   const callId = agentIdSchema.safeParse(
     documentedAck ? responseData.call_id : acceptedCallRecord ? responseData.id : undefined,
   );
@@ -112,7 +112,8 @@ type FeedCache = { expiresAt: number; records: Promise<RecordList> };
 const feedCache = new Map<string, FeedCache>();
 
 async function getCallFeed(config: Configuration, path: string): Promise<RecordList> {
-  const cached = feedCache.get(path);
+  const cacheKey = JSON.stringify([config.token, config.serviceToken || "", path]);
+  const cached = feedCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.records;
 
   const records = axios.get(`https://crmapi.9ance.com/api/telephony/${path}`, {
@@ -124,14 +125,15 @@ async function getCallFeed(config: Configuration, path: string): Promise<RecordL
     maxRedirects: 0,
     maxContentLength: 2_000_000,
   }).then(({ data }) => {
-    if (!Array.isArray(data?.results)) throw new Error("Unrecognized 9ance call feed");
-    return data.results.filter((record: unknown) => record !== null && typeof record === "object") as RecordList;
+    const rows = Array.isArray(data) ? data : data?.results;
+    if (!Array.isArray(rows)) throw new Error("Unrecognized 9ance call feed");
+    return rows.filter((record: unknown) => record !== null && typeof record === "object") as RecordList;
   }).catch((error: unknown) => {
-    if (feedCache.get(path)?.records === records) feedCache.delete(path);
+    if (feedCache.get(cacheKey)?.records === records) feedCache.delete(cacheKey);
     throw error;
   });
 
-  feedCache.set(path, { expiresAt: Date.now() + 4500, records });
+  feedCache.set(cacheKey, { expiresAt: Date.now() + 4500, records });
   return records;
 }
 
@@ -244,7 +246,7 @@ export async function getBrowserPhone(config: Configuration): Promise<BrowserPho
       const browserPhoneDisabled =
         data.web_dialer_enabled === false ||
         data.browser_phone === false;
-      if (!ready || browserPhoneDisabled) {
+      if (!ready || browserPhoneDisabled || data.blockers.length > 0) {
         console.warn("[9ance] Browser dialer is not ready for the provider agent.", {
           endpoint: path,
           blockers: data.blockers,

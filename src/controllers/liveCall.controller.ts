@@ -22,7 +22,7 @@ export function getNineanceStatusUpdate(record: Record<string, unknown>, previou
       ? Math.max(0, Math.floor(record.talk_duration_secs))
       : endedAt && answeredAt ? Math.max(0, Math.floor((endedAt.getTime() - answeredAt.getTime()) / 1000)) : 0;
     return {
-      callStatus: status === "failed" ? "failed" : answeredAt || duration > 0 ? "ended" : "missed",
+      callStatus: status === "failed" ? "failed" : answeredAt || duration > 0 ? "ended" : ["rejected", "cancelled", "canceled"].includes(status) ? "rejected" : "missed",
       duration, ...(answeredAt && { answeredAt }), ...(endedAt && { endedAt }),
     };
   }

@@ -7,6 +7,6 @@ export const telephonyCallInput = z.object({
 export function normalizePhoneNumber(raw: string) {
   if (!/^\+?[\d\s().-]+$/.test(raw)) throw new Error("Enter a valid phone number");
   const number = raw.replace(/\D/g, "");
-  if (!/^[1-9]\d{6,14}$/.test(number)) throw new Error("Phone number must contain 7 to 15 digits");
+  if (!/^\d{7,15}$/.test(number)) throw new Error("Phone number must contain 7 to 15 digits");
   return number;
 }

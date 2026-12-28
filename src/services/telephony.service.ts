@@ -48,11 +48,13 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   if (input.leadId && !lead) throw new AppError("Lead not found or not assigned to you.", 404, "LEAD_NOT_FOUND");
   let number: string;
   try {
-    // Lead.phone is stored as the 10-digit national number. Never prepend a country code.
+    // Store and send the national number; accept common Indian input prefixes.
     number = normalizePhoneNumber(lead ? lead.phone : input.number!);
-    if (!/^\d{10}$/.test(number)) throw new Error("Enter exactly 10 digits for the phone number");
+    if (/^91\d{10}$/.test(number)) number = number.slice(2);
+    if (/^0\d{10}$/.test(number)) number = number.slice(1);
+    if (!/^[1-9]\d{9}$/.test(number)) throw new Error("Enter exactly 10 digits for the phone number");
     if (lead && input.number) {
-      const suppliedNumber = normalizePhoneNumber(input.number);
+      const suppliedNumber = normalizePhoneNumber(input.number).replace(/^(?:91|0)(?=\d{10}$)/, "");
       if (suppliedNumber !== number) throw new Error("The phone number does not match the selected lead");
     }
   } catch (error) { throw new AppError((error as Error).message, 400, "INVALID_PHONE_NUMBER"); }
