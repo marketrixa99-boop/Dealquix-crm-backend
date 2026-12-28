@@ -8,15 +8,12 @@ export const createLeadSchema = z.object({
     .min(2, "Name must contain at least 2 characters")
     .max(150, "Name cannot exceed 150 characters"),
 
-  phoneCountryCode: z
-    .string()
-    .trim()
-    .regex(/^\+[1-9]\d{0,3}$/, "Invalid phone country code"),
+  phoneCountryCode: z.literal("+91"),
 
   phone: z
     .string()
     .trim()
-    .regex(/^[0-9]{6,15}$/, "Phone number must contain 6 to 15 digits"),
+    .regex(/^[0-9]{10}$/, "Enter exactly 10 digits for the phone number"),
 
   email: z
     .string()
