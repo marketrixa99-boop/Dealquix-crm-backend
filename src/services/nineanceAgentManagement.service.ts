@@ -45,6 +45,18 @@ async function fetchAllNineanceAgents(options: ReturnType<typeof credentials>): 
   throw new AppError("9ance returned too many agent pages to safely process.", 502, "NINEANCE_AGENT_PAGINATION_LIMIT");
 }
 
+function agentSnapshot(agent: Record<string, unknown>) {
+  const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+  return {
+    agentName: text(agent.name) || text(agent.agent_name),
+    agentEmail: text(agent.email),
+    extension: text(agent.extension),
+    didNumber: text(agent.effective_did) || text(agent.default_did_number),
+    sipUsername: text(agent.sip_username),
+    lastSyncedAt: new Date(),
+  };
+}
+
 function legacyAssignments() {
   try {
     return legacyMapSchema.parse(JSON.parse(process.env.NINEANCE_AGENTS || "{}"));
@@ -99,6 +111,10 @@ export async function syncNineanceAgents() {
     if (!sipDomain || !websocketUrl) {
       throw new AppError("Set NINEANCE_SIP_DOMAIN and NINEANCE_SIP_WEBSOCKET_URL in the backend environment to sync employee SIP credentials.", 503, "NINEANCE_SIP_TRANSPORT_NOT_CONFIGURED");
     }
+    await NineanceAgentAssignment.updateOne(
+      { _id: assignment._id, isActive: true },
+      { $set: agentSnapshot(agent) },
+    );
     await saveSipCredentials(String(assignment.userId), {
       username: sipUsername,
       password: sipUsername,
@@ -223,6 +239,7 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
     const assignment = current
       ? await (async () => {
           current.agentId = parsedAgentId.data;
+          Object.assign(current, agentSnapshot(selectedAgent));
           current.assignedBy = new Types.ObjectId(actorId);
           current.isActive = true;
           return current.save();
@@ -230,6 +247,7 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
       : await NineanceAgentAssignment.create({
           userId: new Types.ObjectId(userId),
           agentId: parsedAgentId.data,
+          ...agentSnapshot(selectedAgent),
           assignedBy: new Types.ObjectId(actorId),
           isActive: true,
         });
