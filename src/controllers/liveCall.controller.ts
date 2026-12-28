@@ -75,6 +75,9 @@ export const getCurrentLiveCall: RequestHandler = async (req, res, next) => {
 
     res.json({ success: true, data: {
       id: current._id,
+      requestId: current.callId.split(":").at(-1),
+      externalCallId: current.externalCallId,
+      providerCallId: current.providerCallId,
       leadId: current.lead,
       lastFour: current.toNumber.replace(/\D/g, "").slice(-4),
       status: current.callStatus,
