@@ -38,13 +38,12 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   if (input.leadId && !lead) throw new AppError("Lead not found or not assigned to you.", 404, "LEAD_NOT_FOUND");
   let number: string;
   try {
-    const normalizedInput = normalizePhoneNumber(lead ? `${lead.phoneCountryCode}${lead.phone}` : input.number!);
-    // Store and return Indian mobile numbers without the +91 country code for new calls.
-    number = /^91\\d{10}$/.test(normalizedInput) ? normalizedInput.slice(2) : normalizedInput;
+    // Lead.phone is stored as the 10-digit national number. Never prepend a country code.
+    number = normalizePhoneNumber(lead ? lead.phone : input.number!);
+    if (!/^\\d{10}$/.test(number)) throw new Error("Enter exactly 10 digits for the phone number");
     if (lead && input.number) {
       const suppliedNumber = normalizePhoneNumber(input.number);
-      const canonicalSuppliedNumber = /^91\\d{10}$/.test(suppliedNumber) ? suppliedNumber.slice(2) : suppliedNumber;
-      if (canonicalSuppliedNumber !== number) throw new Error("The phone number does not match the selected lead");
+      if (suppliedNumber !== number) throw new Error("The phone number does not match the selected lead");
     }
   } catch (error) { throw new AppError((error as Error).message, 400, "INVALID_PHONE_NUMBER"); }
   const nineance = await getNineanceConfiguration(user.id);
