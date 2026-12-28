@@ -8,7 +8,7 @@ const agentsSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), agentIdSchema)
 export async function getNineanceConfiguration(userId: string) {
   const token = process.env.NINEANCE_ACCESS_TOKEN?.trim();
   const serviceToken = process.env.NINEANCE_SERVICE_TOKEN?.trim();
-  if (!token || /\s/.test(token) || (serviceToken && /\s/.test(serviceToken))) return null;
+  if (!token || /\\s/.test(token) || (serviceToken && /\\s/.test(serviceToken))) return null;
   try {
     const assignment = await NineanceAgentAssignment.findOne({ userId }).select("agentId isActive").lean();
     let legacyAgentId: string | undefined;
@@ -34,13 +34,20 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   // 9ance expects Indian destination numbers without the +91 country prefix.
   // Keep the CRM's canonical number unchanged; strip 91 only for 12-digit
   // Indian numbers (91 + a 10-digit national number) sent to the provider.
-  const providerNumber = /^91\d{10}$/.test(number) ? number.slice(2) : number;
+  const providerNumber = /^91\\d{10}$/.test(number) ? number.slice(2) : number;
   console.info("[9ance] Click-to-call number formatting.", {
     crmNumberLength: number.length,
-    crmNumberHas91Prefix: /^91\d{10}$/.test(number),
+    crmNumberHas91Prefix: /^91\\d{10}$/.test(number),
     providerNumberLength: providerNumber.length,
     providerNumberHas91Prefix: /^91/.test(providerNumber),
     countryCodeRemoved: providerNumber.length !== number.length,
+  });
+  // Temporary routing diagnostic: never log the full customer number or credentials.
+  console.info("[9ance] Click-to-call routing diagnostic.", {
+    agent_id: agentId,
+    customer_number_last4: providerNumber.slice(-4),
+    customer_number_length: providerNumber.length,
+    member_number_in_assignment: false,
   });
   const response = await axios.post(
     "https://crmapi.9ance.com/api/telephony/calls/click-to-call/",
