@@ -10,7 +10,7 @@ export async function getNineanceConfiguration(userId: string) {
   const serviceToken = process.env.NINEANCE_SERVICE_TOKEN?.trim();
   if (!token || /\\s/.test(token) || (serviceToken && /\\s/.test(serviceToken))) return null;
   try {
-    const assignment = await NineanceAgentAssignment.findOne({ userId }).select("agentId isActive").lean();
+    const assignment = await NineanceAgentAssignment.findOne({ userId }).select("agentId isActive didNumber").lean();
     let legacyAgentId: string | undefined;
     try {
       const agents = agentsSchema.parse(JSON.parse(process.env.NINEANCE_AGENTS || "{}"));
@@ -21,7 +21,7 @@ export async function getNineanceConfiguration(userId: string) {
     return {
       token,
       serviceToken,
-      agentId: assignment ? (assignment.isActive ? assignment.agentId : undefined) : legacyAgentId,
+      agentId: assignment ? (assignment.isActive ? assignment.agentId : undefined) : legacyAgentId,\n      didNumber: assignment?.isActive ? (assignment.didNumber || undefined) : undefined,
     };
   } catch {
     return null;
@@ -42,12 +42,12 @@ export async function requestNineanceCall(config: Configuration, agentId: string
     providerNumberHas91Prefix: /^91/.test(providerNumber),
     countryCodeRemoved: providerNumber.length !== number.length,
   });
-  // Temporary routing diagnostic: never log the full customer number or credentials.
+  // Safe routing diagnostic: do not log full phone numbers or credentials.
   console.info("[9ance] Click-to-call routing diagnostic.", {
     agent_id: agentId,
     customer_number_last4: providerNumber.slice(-4),
     customer_number_length: providerNumber.length,
-    member_number_in_assignment: false,
+    caller_did_configured: Boolean(config.didNumber),
   });
   const response = await axios.post(
     "https://crmapi.9ance.com/api/telephony/calls/click-to-call/",
@@ -63,16 +63,28 @@ export async function requestNineanceCall(config: Configuration, agentId: string
       validateStatus: () => true,
     },
   );
+  // Log only response metadata needed to diagnose provider acceptance. Never log
+  // the raw response body because it may contain customer or account information.
+  const responseData = response.data && typeof response.data === "object" ? response.data : {};
+  console.info("[9ance] Click-to-call response diagnostic.", {
+    httpStatus: response.status,
+    responseKeys: Object.keys(responseData),
+    success: typeof responseData.success === "boolean" ? responseData.success : null,
+    status: typeof responseData.status === "string" ? responseData.status : null,
+    hasCallId: typeof responseData.call_id === "string" || typeof responseData.id === "string",
+    hasProviderCallId: typeof responseData.provider_call_id === "string",
+    hasErrorCode: typeof responseData.error_code === "string" || typeof responseData.code === "string",
+  });
   // 9ance documents a 200 acknowledgement, but production may return a 202 call record.
-  const documentedAck = response.status === 200 && response.data?.success === true;
-  const acceptedCallRecord = response.status === 202 && response.data?.status === "initiated";
+  const documentedAck = response.status === 200 && responseData.success === true;
+  const acceptedCallRecord = response.status === 202 && responseData.status === "initiated";
   const callId = agentIdSchema.safeParse(
-    documentedAck ? response.data.call_id : acceptedCallRecord ? response.data.id : undefined,
+    documentedAck ? responseData.call_id : acceptedCallRecord ? responseData.id : undefined,
   );
   return {
     status: response.status === 200 && response.data?.success === false ? 400 : response.status,
     callId: callId.success ? callId.data : undefined,
-    providerCallId: callId.success ? parseProviderCallId(response.data?.provider_call_id) : undefined,
+    providerCallId: callId.success ? parseProviderCallId(responseData.provider_call_id) : undefined,
     diagnostics: {
       httpStatus: response.status,
       hasConfirmedSuccess: response.data?.success === true,
