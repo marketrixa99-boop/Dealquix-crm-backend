@@ -86,6 +86,7 @@ export async function requestNineanceCall(config: Configuration, agentId: string
     status: response.status === 200 && response.data?.success === false ? 400 : response.status,
     callId: callId.success ? callId.data : undefined,
     providerCallId: callId.success ? parseProviderCallId(responseData.provider_call_id) : undefined,
+    fromNumber: parseProviderPhoneNumber(responseData.from_number) || parseProviderPhoneNumber(responseData.did_number),
     diagnostics: {
       httpStatus: response.status,
       hasConfirmedSuccess: responseData.success === true,
@@ -94,6 +95,12 @@ export async function requestNineanceCall(config: Configuration, agentId: string
       rateLimited: response.status === 503 && response.data?.provider_error === "rate_limited",
     },
   };
+}
+
+export function parseProviderPhoneNumber(value: unknown) {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim();
+  return normalized.length > 0 && normalized.length <= 32 && /^[+\d*#(). -]+$/.test(normalized) ? normalized : undefined;
 }
 
 export function parseProviderCallId(value: unknown) {

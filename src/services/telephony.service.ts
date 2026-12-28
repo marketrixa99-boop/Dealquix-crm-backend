@@ -75,12 +75,12 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   }
   try { await reserveRateSlot(); }
   catch (error) { await CallLog.updateOne({ callId }, { $set: { callStatus: "failed", requestErrorCode: "TELEPHONY_RATE_LIMIT" } }); await TelephonyCallLock.deleteOne({ _id: user.id }); throw error; }
-  let externalCallId: string | undefined, providerCallId: string | undefined, upstreamStatus: number | undefined;
+  let externalCallId: string | undefined, providerCallId: string | undefined, providerFromNumber: string | undefined, upstreamStatus: number | undefined;
   try {
     const result = await requestNineanceCall(nineance, nineance.agentId, number);
     upstreamStatus = result.diagnostics.rateLimited ? 429 : result.status;
     if (!result.callId) console.warn("9ance click-to-call response not accepted", result.diagnostics);
-    externalCallId = result.callId; providerCallId = result.providerCallId;
+    externalCallId = result.callId; providerCallId = result.providerCallId; providerFromNumber = result.fromNumber;
   } catch (error) { const timeout = axios.isAxiosError(error) && ["ECONNABORTED", "ETIMEDOUT"].includes(error.code || ""); console.warn("9ance click-to-call transport failure", { timeout }); }
   if (!externalCallId) {
     const errors: Record<number, [number, string, string]> = {
@@ -96,7 +96,7 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
     if (known) await TelephonyCallLock.deleteOne({ _id: user.id });
     throw new AppError(message, status, code);
   }
-  await CallLog.updateOne({ callId }, { $set: { callStatus: "requested", externalCallId, ...(providerCallId && { providerCallId }) } });
+  await CallLog.updateOne({ callId }, { $set: { callStatus: "requested", externalCallId, ...(providerCallId && { providerCallId }), ...(providerFromNumber && { fromNumber: providerFromNumber }) } });
   const acceptedLog = await CallLog.findOne({ callId }).select("callId callStatus toNumber externalCallId providerCallId").lean();
   if (!acceptedLog) throw new AppError("9ance accepted the call, but Dealquix could not retrieve its tracking record. Check call history before retrying.", 502, "CALL_TRACKING_RECORD_MISSING");
   return replay(acceptedLog);
