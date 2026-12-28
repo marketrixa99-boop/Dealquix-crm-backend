@@ -21,7 +21,8 @@ export async function getNineanceConfiguration(userId: string) {
     return {
       token,
       serviceToken,
-      agentId: assignment ? (assignment.isActive ? assignment.agentId : undefined) : legacyAgentId,\n      didNumber: assignment?.isActive ? (assignment.didNumber || undefined) : undefined,
+      agentId: assignment ? (assignment.isActive ? assignment.agentId : undefined) : legacyAgentId,
+      didNumber: assignment?.isActive ? (assignment.didNumber || undefined) : undefined,
     };
   } catch {
     return null;
@@ -87,8 +88,8 @@ export async function requestNineanceCall(config: Configuration, agentId: string
     providerCallId: callId.success ? parseProviderCallId(responseData.provider_call_id) : undefined,
     diagnostics: {
       httpStatus: response.status,
-      hasConfirmedSuccess: response.data?.success === true,
-      hasExplicitFailure: response.data?.success === false,
+      hasConfirmedSuccess: responseData.success === true,
+      hasExplicitFailure: responseData.success === false,
       hasValidCallId: callId.success,
       rateLimited: response.status === 503 && response.data?.provider_error === "rate_limited",
     },
