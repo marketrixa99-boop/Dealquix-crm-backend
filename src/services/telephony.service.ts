@@ -38,8 +38,14 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   if (input.leadId && !lead) throw new AppError("Lead not found or not assigned to you.", 404, "LEAD_NOT_FOUND");
   let number: string;
   try {
-    number = normalizePhoneNumber(lead ? `${lead.phoneCountryCode}${lead.phone}` : input.number!);
-    if (lead && input.number && normalizePhoneNumber(input.number) !== number) throw new Error("The phone number does not match the selected lead");
+    const normalizedInput = normalizePhoneNumber(lead ? `${lead.phoneCountryCode}${lead.phone}` : input.number!);
+    // Store and return Indian mobile numbers without the +91 country code for new calls.
+    number = /^91\\d{10}$/.test(normalizedInput) ? normalizedInput.slice(2) : normalizedInput;
+    if (lead && input.number) {
+      const suppliedNumber = normalizePhoneNumber(input.number);
+      const canonicalSuppliedNumber = /^91\\d{10}$/.test(suppliedNumber) ? suppliedNumber.slice(2) : suppliedNumber;
+      if (canonicalSuppliedNumber !== number) throw new Error("The phone number does not match the selected lead");
+    }
   } catch (error) { throw new AppError((error as Error).message, 400, "INVALID_PHONE_NUMBER"); }
   const nineance = await getNineanceConfiguration(user.id);
   if (!nineance?.agentId) throw new AppError("Your 9ance agent mapping or calling access is missing. Contact Head or Admin.", 403, "NINEANCE_AGENT_DISABLED");
