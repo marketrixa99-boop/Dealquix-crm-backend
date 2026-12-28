@@ -5,6 +5,7 @@ import { PERMISSIONS } from "../constants/permissions.js";
 import { getLeadCallHistoryController, getCallLogs, getCallLogById, proxyRecordingAudio } from "../controllers/dialerController.js";
 import { getSession, clickToCall } from "../controllers/telephony.controller.js";
 import { getCurrentLiveCall } from "../controllers/liveCall.controller.js";
+import { getNineanceDiagnosticsController } from "../controllers/nineanceDiagnostics.controller.js";
 import { getBrowserPhoneController } from "../controllers/browserPhone.controller.js";
 import { getSipCredentialStatusController, saveSipCredentialsController, verifySipCredentialsController, deleteSipCredentialsController } from "../controllers/nineanceSipCredential.controller.js";
 import { listNineanceAgentsController, syncNineanceAgentsController, assignNineanceAgentController, unassignNineanceAgentController } from "../controllers/nineanceAgent.controller.js";
@@ -22,6 +23,7 @@ router.put("/sip-configuration", authorize(PERMISSIONS.CALL_INITIATE), saveSipCr
 router.post("/sip-configuration/verify", authorize(PERMISSIONS.CALL_INITIATE), verifySipCredentialsController);
 router.delete("/sip-configuration", authorize(PERMISSIONS.CALL_INITIATE), deleteSipCredentialsController);
 router.get("/browser-phone", authorize(PERMISSIONS.CALL_INITIATE), getBrowserPhoneController);
+router.get("/diagnostics", authorize(PERMISSIONS.CALL_INITIATE), getNineanceDiagnosticsController);
 router.get("/live-call", authorize(PERMISSIONS.CALL_INITIATE), getCurrentLiveCall);
 router.post("/click-to-call", authorize(PERMISSIONS.CALL_INITIATE), clickToCall);
 router.get("/lead/:leadId", authorize(PERMISSIONS.CALL_LOG_VIEW), getLeadCallHistoryController);
