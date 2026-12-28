@@ -35,6 +35,13 @@ export async function requestNineanceCall(config: Configuration, agentId: string
   // Keep the CRM's canonical number unchanged; strip 91 only for 12-digit
   // Indian numbers (91 + a 10-digit national number) sent to the provider.
   const providerNumber = /^91\d{10}$/.test(number) ? number.slice(2) : number;
+  console.info("[9ance] Click-to-call number formatting.", {
+    crmNumberLength: number.length,
+    crmNumberHas91Prefix: /^91\d{10}$/.test(number),
+    providerNumberLength: providerNumber.length,
+    providerNumberHas91Prefix: /^91/.test(providerNumber),
+    countryCodeRemoved: providerNumber.length !== number.length,
+  });
   const response = await axios.post(
     "https://crmapi.9ance.com/api/telephony/calls/click-to-call/",
     { customer_number: providerNumber, agent_id: agentId },
