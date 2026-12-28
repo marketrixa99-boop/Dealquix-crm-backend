@@ -40,7 +40,7 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   try {
     // Lead.phone is stored as the 10-digit national number. Never prepend a country code.
     number = normalizePhoneNumber(lead ? lead.phone : input.number!);
-    if (!/^\\d{10}$/.test(number)) throw new Error("Enter exactly 10 digits for the phone number");
+    if (!/^\d{10}$/.test(number)) throw new Error("Enter exactly 10 digits for the phone number");
     if (lead && input.number) {
       const suppliedNumber = normalizePhoneNumber(input.number);
       if (suppliedNumber !== number) throw new Error("The phone number does not match the selected lead");
