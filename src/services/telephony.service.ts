@@ -67,7 +67,7 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
     return replay(existing);
   }
   await acquireAgentLock(user.id);
-  try { await CallLog.create({ callId, caller: user.id, lead: lead?._id, branch: lead?.branch || user.branches[0], provider: "9ance", fromNumber: "", toNumber: number, callStatus: "requesting", duration: 0 }); }
+  try { await CallLog.create({ callId, caller: user.id, lead: lead?._id, branch: lead?.branch || user.branches[0], provider: "9ance", fromNumber: nineance.didNumber || "", toNumber: number, callStatus: "requesting", duration: 0 }); }
   catch (error) {
     await TelephonyCallLock.deleteOne({ _id: user.id });
     if (duplicateKey(error)) throw new AppError("This call request has already been submitted.", 409, "CALL_REQUEST_ALREADY_SUBMITTED");
