@@ -16,8 +16,16 @@ export async function getTelephonySession(userId: string) {
   const extension = config?.agentId ? "Assigned" : null;
   return { provider: "9ance", configured: !!config, enabled: !!config, extension, browserPhone: Boolean(config?.agentId && agent?.isActive), canCall: !!(extension && agent?.isActive), cooldownSeconds: CALL_COOLDOWN_SECONDS };
 }
-function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string }) {
-  if (log.callStatus === "requested") return { accepted: true, status: "requested", number: log.toNumber, message: "Call request sent to 9ance. Check your agent phone.", cooldownSeconds: CALL_COOLDOWN_SECONDS };
+function replay(log: { callStatus: string; requestErrorCode?: string; toNumber: string; externalCallId?: string; providerCallId?: string }) {
+  if (log.callStatus === "requested") return {
+    accepted: true,
+    status: "requested",
+    number: log.toNumber,
+    call_id: log.externalCallId,
+    provider_call_id: log.providerCallId,
+    message: "Call request sent to 9ance. Check your agent phone.",
+    cooldownSeconds: CALL_COOLDOWN_SECONDS,
+  };
   throw new AppError(log.callStatus === "failed" ? "This call request was rejected. Check the previous error before submitting a new request." : "This request may already have reached 9ance. Check your agent phone before making another request.", 409, log.requestErrorCode || "CALL_REQUEST_ALREADY_SUBMITTED");
 }
 async function acquireAgentLock(userId: string) {
@@ -62,7 +70,7 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   catch (error) { await CallLog.updateOne({ callId }, { $set: { callStatus: "failed", requestErrorCode: "TELEPHONY_RATE_LIMIT" } }); await TelephonyCallLock.deleteOne({ _id: user.id }); throw error; }
   let externalCallId: string | undefined, providerCallId: string | undefined, upstreamStatus: number | undefined;
   try {
-    const result = await requestNineanceCall(nineance, nineance.agentId, number);
+    const result = await requestNineanceCall(nineance, nineance.agentId, number, { leadId: lead?._id ? String(lead._id) : undefined, didId: input.didId, waitSeconds: input.waitSeconds });
     upstreamStatus = result.diagnostics.rateLimited ? 429 : result.status;
     if (!result.callId) console.warn("9ance click-to-call response not accepted", result.diagnostics);
     externalCallId = result.callId; providerCallId = result.providerCallId;
@@ -82,5 +90,5 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
     throw new AppError(message, status, code);
   }
   await CallLog.updateOne({ callId }, { $set: { callStatus: "requested", externalCallId, ...(providerCallId && { providerCallId }) } });
-  return replay({ callStatus: "requested", toNumber: number });
+  return replay({ callStatus: "requested", toNumber: number, externalCallId, providerCallId });
 }
