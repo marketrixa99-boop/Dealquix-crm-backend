@@ -32,7 +32,8 @@ async function reserveRateSlot() {
 }
 export async function startTelephonyCall(user: AuthenticatedUser, body: unknown) {
   const input = telephonyCallInput.parse(body);
-  if (user.role === "employee" && !input.leadId) throw new AppError("Employees can only call their assigned CRM leads.", 403, "ASSIGNED_LEAD_REQUIRED");
+  // Employees may dial a manually entered 10-digit number or call a CRM lead.
+  // When leadId is supplied, operationsScope below still verifies lead access.
   if (user.role !== "head" && !user.branches.length) throw new AppError("Your account is not assigned to a branch.", 403, "BRANCH_NOT_ASSIGNED");
   const lead = input.leadId ? await Lead.findOne({ _id: input.leadId, isDeleted: false, ...operationsScope(user) }).lean() : null;
   if (input.leadId && !lead) throw new AppError("Lead not found or not assigned to you.", 404, "LEAD_NOT_FOUND");
