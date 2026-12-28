@@ -1,7 +1,21 @@
+import { z } from "zod";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { NineanceSipCredential } from "../models/NineanceSipCredential.js";
 import { NineanceAgentAssignment } from "../models/NineanceAgentAssignment.js";
 import { AppError } from "../utils/AppError.js";
+
+const iceServerSchema = z.object({
+  urls: z.union([z.string().regex(/^(stun|stuns|turn|turns):/), z.array(z.string().regex(/^(stun|stuns|turn|turns):/)).min(1)]),
+  username: z.string().optional(),
+  credential: z.string().optional(),
+});
+function configuredIceServers() {
+  try {
+    return z.array(iceServerSchema).parse(JSON.parse(process.env.NINEANCE_ICE_SERVERS || "[]"));
+  } catch {
+    throw new AppError("Browser audio network settings are invalid. Contact your administrator.", 503, "SIP_ICE_CONFIGURATION_INVALID");
+  }
+}
 
 function encryptionKey() {
   const value = process.env.NINEANCE_SIP_ENCRYPTION_KEY?.trim();
@@ -63,17 +77,14 @@ export async function saveSipCredentials(userId: string, input: { username: stri
   try {
     const current = await NineanceSipCredential.findOne({ userId }).select("+encryptedPassword");
     if (current) {
-      const credentialsChanged = current.agentId !== assignment.agentId
-        || current.sipUsername !== parsed.username
-        || current.sipUri !== parsed.uri
-        || current.websocketUrl !== parsed.websocketUrl;
       current.agentId = assignment.agentId;
       current.sipUsername = parsed.username;
       current.normalizedSipUsername = parsed.normalized;
       current.encryptedPassword = encryptedPassword;
       current.sipUri = parsed.uri;
       current.websocketUrl = parsed.websocketUrl;
-      if (credentialsChanged) current.verifiedAt = undefined;
+      // A newly saved password must be registered again before it is verified.
+      current.verifiedAt = undefined;
       await current.save();
     } else {
       await NineanceSipCredential.create({
@@ -111,7 +122,7 @@ export async function getVerifiedSipCredentials(userId: string) {
     password: decrypt(credential.encryptedPassword),
     aor: credential.sipUri,
     websocket: credential.websocketUrl,
-    iceServers: [],
+    iceServers: configuredIceServers(),
   };
 }
 
@@ -131,6 +142,6 @@ export async function getSipCredentialsForRegistration(userId: string) {
     password: decrypt(credential.encryptedPassword),
     aor: credential.sipUri,
     websocket: credential.websocketUrl,
-    iceServers: [],
+    iceServers: configuredIceServers(),
   };
 }
