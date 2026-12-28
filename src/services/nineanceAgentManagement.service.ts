@@ -45,13 +45,48 @@ async function fetchAllNineanceAgents(options: ReturnType<typeof credentials>): 
   throw new AppError("9ance returned too many agent pages to safely process.", 502, "NINEANCE_AGENT_PAGINATION_LIMIT");
 }
 
-function agentSnapshot(agent: Record<string, unknown>) {
+type NineanceDid = { id?: unknown; provider_did_id?: unknown; number?: unknown; is_default?: unknown; is_active?: unknown };
+
+async function fetchNineanceDids(options: ReturnType<typeof credentials>): Promise<NineanceDid[]> {
+  // Refresh DID inventory first, then read the tenant's current DID records.
+  await axios.post("https://crmapi.9ance.com/api/telephony/dids/sync/", {}, options);
+  const response = await axios.get("https://crmapi.9ance.com/api/telephony/dids/", options);
+  const payload = response.data;
+  const rows: unknown[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.results) ? payload.results : [];
+  return rows.filter((row): row is NineanceDid => !!row && typeof row === "object");
+}
+
+function resolveAgentDid(agent: Record<string, unknown>, dids: NineanceDid[]) {
+  const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+  const direct = text(agent.effective_did) || text(agent.default_did_number);
+  if (direct) return direct;
+
+  const agentDidId = text(agent.default_did);
+  if (agentDidId) {
+    const assignedDid = dids.find((did) =>
+      String(did.id ?? "") === agentDidId || String(did.provider_did_id ?? "") === agentDidId);
+    const assignedNumber = text(assignedDid?.number);
+    if (assignedNumber) return assignedNumber;
+  }
+
+  // 9ance documents the tenant default DID as the fallback when an agent has
+  // no individual default DID configured.
+  if (!agentDidId) {
+    const tenantDefault = dids.find((did) => did.is_default === true && did.is_active !== false);
+    return text(tenantDefault?.number);
+  }
+  return null;
+}
+
+function agentSnapshot(agent: Record<string, unknown>, dids: NineanceDid[] = []) {
   const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
   return {
     agentName: text(agent.name) || text(agent.agent_name),
     agentEmail: text(agent.email),
     extension: text(agent.extension),
-    didNumber: text(agent.effective_did) || text(agent.default_did_number),
+    didNumber: resolveAgentDid(agent, dids),
     sipUsername: text(agent.sip_username),
     lastSyncedAt: new Date(),
   };
@@ -91,9 +126,10 @@ function configuredSipWebsocketUrl() {
 export async function syncNineanceAgents() {
   const options = credentials();
   const response = await axios.post("https://crmapi.9ance.com/api/telephony/agents/sync/", {}, options);
-  const [rawAgents, assignments] = await Promise.all([
+  const [rawAgents, assignments, dids] = await Promise.all([
     fetchAllNineanceAgents(options),
     NineanceAgentAssignment.find({ isActive: true }).select("userId agentId").lean(),
+    fetchNineanceDids(options),
   ]);
   const sipDomain = process.env.NINEANCE_SIP_DOMAIN?.trim();
   const websocketUrl = configuredSipWebsocketUrl();
@@ -113,7 +149,7 @@ export async function syncNineanceAgents() {
     }
     await NineanceAgentAssignment.updateOne(
       { _id: assignment._id, isActive: true },
-      { $set: agentSnapshot(agent) },
+      { $set: agentSnapshot(agent, dids) },
     );
     await saveSipCredentials(String(assignment.userId), {
       username: sipUsername,
@@ -239,7 +275,7 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
     const assignment = current
       ? await (async () => {
           current.agentId = parsedAgentId.data;
-          Object.assign(current, agentSnapshot(selectedAgent));
+          Object.assign(current, agentSnapshot(selectedAgent, await fetchNineanceDids(credentials())));
           current.assignedBy = new Types.ObjectId(actorId);
           current.isActive = true;
           return current.save();
@@ -247,7 +283,7 @@ export async function assignNineanceAgent(userId: string, agentId: string, actor
       : await NineanceAgentAssignment.create({
           userId: new Types.ObjectId(userId),
           agentId: parsedAgentId.data,
-          ...agentSnapshot(selectedAgent),
+          ...agentSnapshot(selectedAgent, await fetchNineanceDids(credentials())),
           assignedBy: new Types.ObjectId(actorId),
           isActive: true,
         });
