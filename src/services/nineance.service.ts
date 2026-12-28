@@ -111,7 +111,7 @@ type RecordList = Record<string, unknown>[];
 type FeedCache = { expiresAt: number; records: Promise<RecordList> };
 const feedCache = new Map<string, FeedCache>();
 
-async function getCallFeed(config: Configuration, path: string): Promise<RecordList> {
+async function getCallFeed(config: Configuration, path: string, ttlMs = 4500): Promise<RecordList> {
   const cacheKey = JSON.stringify([config.token, config.serviceToken || "", path]);
   const cached = feedCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.records;
@@ -133,18 +133,20 @@ async function getCallFeed(config: Configuration, path: string): Promise<RecordL
     throw error;
   });
 
-  feedCache.set(cacheKey, { expiresAt: Date.now() + 4500, records });
+  feedCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, records });
   return records;
 }
 
 export async function findNineanceCall(config: Configuration, externalCallId: string, providerCallId?: string) {
   const matches = (row: Record<string, unknown>) =>
-    row.id === externalCallId || row.call_uuid === externalCallId ||
-    (!!providerCallId && row.provider_call_id === providerCallId);
+    row.id === externalCallId ||
+    row.call_uuid === externalCallId ||
+    row.call_id === externalCallId ||
+    (!!providerCallId && row.provider_call_id != null && String(row.provider_call_id) === String(providerCallId));
 
   const results = await Promise.allSettled([
-    getCallFeed(config, "calls/live/"),
-    getCallFeed(config, "calls/?page=1&page_size=100"),
+    getCallFeed(config, "calls/live/", 4500),
+    getCallFeed(config, "calls/?page=1&page_size=100&sync=1", 10_000),
   ]);
   const live = results[0].status === "fulfilled" ? results[0].value.find(matches) : undefined;
   const history = results[1].status === "fulfilled" ? results[1].value.find(matches) : undefined;
@@ -152,6 +154,15 @@ export async function findNineanceCall(config: Configuration, externalCallId: st
   if (live) return live;
   if (history) return history;
   if (results.some((result) => result.status === "rejected")) throw new Error("9ance call feed unavailable");
+  const liveCount = results[0].status === "fulfilled" ? results[0].value.length : null;
+  const historyRows = results[1].status === "fulfilled" ? results[1].value : undefined;
+  console.warn("[9ance] Call not found in live or synced history feed.", {
+    hasExternalCallId: Boolean(externalCallId),
+    hasProviderCallId: Boolean(providerCallId),
+    liveCount,
+    historyCount: historyRows?.length ?? null,
+    sampleKeys: historyRows?.[0] ? Object.keys(historyRows[0]) : [],
+  });
   return undefined;
 }
 

@@ -98,17 +98,33 @@ test("insecure provider transports and missing SIP fields never reach the browse
 
 test("call feeds accept arrays and pagination, prefer a final record, and isolate account caches", async (t) => {
   let requests = 0;
+  const urls = [];
   t.mock.method(axios, "get", async (url, options) => {
     requests++;
+    urls.push(String(url));
     const id = options.headers.Authorization.includes("second-account") ? "second-call" : "first-call";
     return { data: url.includes("/live/") ? [{ id, status: "answered" }] : { results: [{ id, status: "completed", ended_at: "2026-12-28T12:00:00Z" }] } };
   });
   const first = { ...config, token: "feed-first-account" };
   assert.equal((await findNineanceCall(first, "first-call")).status, "completed");
+  assert(urls.some((url) => url.includes("sync=1")));
   await findNineanceCall(first, "first-call");
   assert.equal(requests, 2);
   assert.equal((await findNineanceCall({ ...config, token: "feed-second-account" }, "second-call")).id, "second-call");
   assert.equal(requests, 4);
+});
+
+test("findNineanceCall matches numeric provider_call_id and call_id", async (t) => {
+  t.mock.method(axios, "get", async (url) => ({
+    data: url.includes("/live/") ? [] : { results: [{ provider_call_id: 12551133, status: "no_answer", ended_at: "2026-12-28T18:42:00Z" }] },
+  }));
+  const byProviderId = await findNineanceCall({ ...config, token: "feed-numeric-provider-id" }, "missing-uuid", "12551133");
+  assert.equal(byProviderId.status, "no_answer");
+  t.mock.method(axios, "get", async (url) => ({
+    data: url.includes("/live/") ? [] : { results: [{ call_id: "cbdf8971-ffb3-4f39-ae13-611dc727145c", status: "completed", ended_at: "2026-12-28T18:42:00Z" }] },
+  }));
+  const byCallId = await findNineanceCall({ ...config, token: "feed-call-id-key" }, "cbdf8971-ffb3-4f39-ae13-611dc727145c");
+  assert.equal(byCallId.status, "completed");
 });
 
 test("call status mapping distinguishes ringing, answered, rejected and completed talk time", () => {
