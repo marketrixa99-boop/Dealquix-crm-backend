@@ -100,7 +100,7 @@ export async function requestNineanceCall(config: Configuration, agentId: string
 export function parseProviderPhoneNumber(value: unknown) {
   if (typeof value !== "string") return undefined;
   const normalized = value.trim();
-  return normalized.length > 0 && normalized.length <= 32 && /^[+\\d*#(). -]+$/.test(normalized) ? normalized : undefined;
+  return normalized.length > 0 && normalized.length <= 32 && /^[+\d*#(). -]+$/.test(normalized) ? normalized : undefined;
 }
 
 export function parseProviderCallId(value: unknown) {
