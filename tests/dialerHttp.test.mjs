@@ -33,7 +33,7 @@ test("authenticated HTTP flow covers assignment, click-to-call, idempotency and 
     return { status: 200, data: { success: true, call_id: requestId } };
   });
   // Each phase gets a distinct token so the test doesn't reuse a prior feed snapshot.
-  t.mock.method(axios, "get", async () => ({ data: { results: [{ id: requestId, status: state, ...(state !== "ringing" && { answered_at: "2026-12-28T12:00:00Z" }), ...(state === "completed" && { ended_at: "2026-12-28T12:02:00Z", talk_duration_secs: 120 }) }] } }));
+  t.mock.method(axios, "get", async (url) => url.endsWith("/dids/") ? { data: { results: [] } } : ({ data: { results: [{ id: requestId, status: state, ...(state !== "ringing" && { answered_at: "2026-12-28T12:00:00Z" }), ...(state === "completed" && { ended_at: "2026-12-28T12:02:00Z", talk_duration_secs: 120 }) }] } }));
   const app = express(); app.use(express.json()); app.use("/dialer", routes); app.use(errorHandler);
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
