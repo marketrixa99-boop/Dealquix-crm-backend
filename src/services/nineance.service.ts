@@ -312,3 +312,29 @@ export async function getBrowserPhone(config: Configuration): Promise<BrowserPho
   }
   return { ready: false, blockers: [...new Set(blockers.length ? blockers : ["provider_request_failed"])] };
 }
+
+export async function setNineanceAgentReady(config: Configuration, agentId: string) {
+  const response = await axios.post(
+    `https://crmapi.9ance.com/api/telephony/agents/${agentId}/status/`,
+    { status: "ready" },
+    {
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        ...(config.serviceToken && { "X-Service-Token": config.serviceToken }),
+      },
+      timeout: 10000,
+      maxRedirects: 0,
+      maxContentLength: 65536,
+      validateStatus: () => true,
+    },
+  );
+  console.info("[9ance] Set agent ready.", {
+    httpStatus: response.status,
+    agentIdSuffix: agentId.slice(-6),
+    success: response.status >= 200 && response.status < 300,
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`9ance agent status update failed with HTTP ${response.status}`);
+  }
+  return response.status;
+}
