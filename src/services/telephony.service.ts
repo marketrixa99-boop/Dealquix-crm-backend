@@ -1,5 +1,5 @@
 import axios from "axios";
-import { getNineanceConfiguration, requestNineanceCall } from "./nineance.service.js";
+import { getNineanceConfiguration, requestNineanceCall, setNineanceAgentReady } from "./nineance.service.js";
 import { TelephonyCallLock, TelephonyRateBucket } from "../models/TelephonyControl.js";
 import { CallLog } from "../models/CallLog.js";
 import { User } from "../models/User.js";
@@ -79,6 +79,7 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   catch (error) { await CallLog.updateOne({ callId }, { $set: { callStatus: "failed", requestErrorCode: "TELEPHONY_RATE_LIMIT" } }); await TelephonyCallLock.deleteOne({ _id: user.id }); throw error; }
   let externalCallId: string | undefined, providerCallId: string | undefined, providerFromNumber: string | undefined, upstreamStatus: number | undefined;
   try {
+    await setNineanceAgentReady(nineance, nineance.agentId).catch(() => console.warn("Could not set agent ready"));
     const result = await requestNineanceCall(nineance, nineance.agentId, number);
     upstreamStatus = result.diagnostics.rateLimited ? 429 : result.status;
     if (!result.callId) console.warn("9ance click-to-call response not accepted", result.diagnostics);
