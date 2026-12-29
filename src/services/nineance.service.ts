@@ -133,11 +133,17 @@ async function getCallFeed(config: Configuration, path: string, ttlMs = 4500): P
     throw error;
   });
 
+  for (const [key, entry] of feedCache) if (entry.expiresAt <= Date.now()) feedCache.delete(key);
   feedCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, records });
   return records;
 }
 
-export async function findNineanceCall(config: Configuration, externalCallId: string, providerCallId?: string) {
+export async function findNineanceCall(
+  config: Configuration,
+  externalCallId: string,
+  providerCallId?: string,
+  call?: { number: string; createdAt: Date },
+) {
   const matches = (row: Record<string, unknown>) =>
     row.id === externalCallId ||
     row.call_uuid === externalCallId ||
@@ -154,6 +160,17 @@ export async function findNineanceCall(config: Configuration, externalCallId: st
   if (live) return live;
   if (history) return history;
   if (results.some((result) => result.status === "rejected")) throw new Error("9ance call feed unavailable");
+  // The account has more calls than one history page holds, so also ask for
+  // this customer's recent calls using 9ance's documented filters.
+  let phoneSearchCount: number | null = null;
+  if (call) {
+    const since = new Date(new Date(call.createdAt).getTime() - 24 * 60 * 60_000).toISOString();
+    const query = new URLSearchParams({ phone: call.number.slice(-10), since, page: "1", page_size: "100", sync: "1" });
+    const rows = await getCallFeed(config, `calls/?${query}`, 10_000);
+    const found = rows.find(matches);
+    if (found) return found;
+    phoneSearchCount = rows.length;
+  }
   const liveCount = results[0].status === "fulfilled" ? results[0].value.length : null;
   const historyRows = results[1].status === "fulfilled" ? results[1].value : undefined;
   console.warn("[9ance] Call not found in live or synced history feed.", {
@@ -161,6 +178,9 @@ export async function findNineanceCall(config: Configuration, externalCallId: st
     hasProviderCallId: Boolean(providerCallId),
     liveCount,
     historyCount: historyRows?.length ?? null,
+    historyFirstStartedAt: historyRows?.[0]?.started_at ?? null,
+    historyLastStartedAt: historyRows?.at(-1)?.started_at ?? null,
+    phoneSearchCount,
     sampleKeys: historyRows?.[0] ? Object.keys(historyRows[0]) : [],
   });
   return undefined;
