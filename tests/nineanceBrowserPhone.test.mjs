@@ -145,12 +145,11 @@ test("findNineanceCall searches by phone when the call is not on the first histo
     return { data: { results: url.includes("phone=") ? [{ id: "wanted", status: "no_answer" }] : [{ id: "other" }] } };
   });
   const record = await findNineanceCall(
-    { ...config, token: "feed-phone-search" }, "wanted", undefined,
-    { number: "9876543210", createdAt: new Date("2026-12-29T10:00:00Z") },
+    { ...config, token: "feed-phone-search" }, "wanted", undefined, "9876543210",
   );
   assert.equal(record.status, "no_answer");
   const query = new URL(urls.at(-1)).searchParams;
   assert.equal(query.get("phone"), "9876543210");
-  assert.equal(query.get("since"), "2026-12-28T10:00:00.000Z");
+  assert.equal(query.has("since"), false);
   assert.equal(query.get("sync"), "1");
 });

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import axios from "axios";
-import { requestNineanceCall } from "../dist/services/nineance.service.js";
+import { getFallbackDidId, requestNineanceCall } from "../dist/services/nineance.service.js";
 import { startTelephonyCall } from "../dist/services/telephony.service.js";
 import { NineanceAgentAssignment } from "../dist/models/NineanceAgentAssignment.js";
 import { CallLog } from "../dist/models/CallLog.js";
@@ -34,7 +34,9 @@ test("manual dialing normalizes Indian formats, rejects invalid numbers, and rep
   t.mock.method(CallLog, "updateOne", async (_filter, value) => { Object.assign(saved, value.$set); });
   t.mock.method(TelephonyCallLock, "findOneAndUpdate", async () => ({}));
   t.mock.method(TelephonyRateBucket, "findOneAndUpdate", async () => ({}));
-  t.mock.method(axios, "post", async (_url, body) => {
+  t.mock.method(axios, "get", async () => ({ data: { results: [] } }));
+  t.mock.method(axios, "post", async (url, body) => {
+    if (url.endsWith("/status/")) return { status: 200, data: {} };
     requests++;
     assert.equal(body.customer_number, "9876543210");
     return { status: 200, data: { success: true, call_id: requestId } };
@@ -64,7 +66,12 @@ function mockCall(t, provider) {
   t.mock.method(TelephonyCallLock, "findOneAndUpdate", async () => ({}));
   t.mock.method(TelephonyCallLock, "deleteOne", async () => { releases++; });
   t.mock.method(TelephonyRateBucket, "findOneAndUpdate", async () => ({}));
-  t.mock.method(axios, "post", async (...args) => { requests++; return provider(...args); });
+  t.mock.method(axios, "get", async () => ({ data: { results: [] } }));
+  t.mock.method(axios, "post", async (...args) => {
+    // Each call first marks the agent ready; only click-to-call requests are counted.
+    if (args[0].endsWith("/status/")) return { status: 200, data: {} };
+    requests++; return provider(...args);
+  });
   return { get saved() { return saved; }, get requests() { return requests; }, get releases() { return releases; } };
 }
 for (const [status, data, code] of [
@@ -108,4 +115,33 @@ test("202 initiated responses need a valid call ID and must not contain an expli
   assert.equal((await requestNineanceCall({ token: "test-token" }, agentId, "9876543210")).callId, requestId);
   data = { ...data, success: false };
   assert.equal((await requestNineanceCall({ token: "test-token" }, agentId, "9876543210")).callId, undefined);
+});
+
+test("the account's only active number is sent when 9ance has no default caller number", async (t) => {
+  const only = { id: requestId, number: "917935486050", is_active: true, is_default: false };
+  const other = { ...only, id: agentId };
+  let dids = [], reads = 0;
+  t.mock.method(axios, "get", async (url) => {
+    assert.equal(url, "https://crmapi.9ance.com/api/telephony/dids/");
+    reads++;
+    return { data: { results: dids } };
+  });
+  const pick = (rows, name, didNumber) => { dids = rows; return getFallbackDidId({ token: `did-${name}`, didNumber }); };
+  assert.equal(await pick([only, { ...other, is_active: false }], "single"), requestId);
+  assert.equal(await pick([only, other], "ambiguous"), undefined);
+  assert.equal(await pick([{ ...only, is_default: true }], "default"), undefined);
+  assert.equal(await pick([], "empty"), undefined);
+  const before = reads;
+  assert.equal(await pick([only], "agent-number", "917935486050"), undefined);
+  assert.equal(reads, before);
+
+  let sent;
+  t.mock.method(axios, "post", async (_url, body) => { sent = body; return { status: 200, data: { success: true, call_id: requestId } }; });
+  await requestNineanceCall({ token: "test-token" }, agentId, "9876543210", requestId);
+  assert.deepEqual(sent, { customer_number: "9876543210", agent_id: agentId, did_id: requestId });
+});
+
+test("a failed caller number lookup does not block the call", async (t) => {
+  t.mock.method(axios, "get", async () => { throw new Error("down"); });
+  assert.equal(await getFallbackDidId({ token: "did-failure" }), undefined);
 });

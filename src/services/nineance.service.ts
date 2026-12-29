@@ -31,7 +31,7 @@ export async function getNineanceConfiguration(userId: string) {
 
 export type Configuration = NonNullable<Awaited<ReturnType<typeof getNineanceConfiguration>>>;
 
-export async function requestNineanceCall(config: Configuration, agentId: string, number: string) {
+export async function requestNineanceCall(config: Configuration, agentId: string, number: string, didId?: string) {
   // 9ance expects Indian destination numbers without the +91 country prefix.
   // Keep the CRM's canonical number unchanged; strip 91 only for 12-digit
   // Indian numbers (91 + a 10-digit national number) sent to the provider.
@@ -49,10 +49,11 @@ export async function requestNineanceCall(config: Configuration, agentId: string
     customer_number_last4: providerNumber.slice(-4),
     customer_number_length: providerNumber.length,
     caller_did_configured: Boolean(config.didNumber),
+    did_id_sent: Boolean(didId),
   });
   const response = await axios.post(
     "https://crmapi.9ance.com/api/telephony/calls/click-to-call/",
-    { customer_number: providerNumber, agent_id: agentId },
+    { customer_number: providerNumber, agent_id: agentId, ...(didId && { did_id: didId }) },
     {
       headers: {
         Authorization: `Bearer ${config.token}`,
@@ -138,11 +139,34 @@ async function getCallFeed(config: Configuration, path: string, ttlMs = 4500): P
   return records;
 }
 
+/**
+ * 9ance dials out from the request's did_id, else the agent's number, else the
+ * account default. When neither of the last two exists, name the number here,
+ * but only if the account has exactly one active number: never guess which
+ * number customers should see.
+ */
+export async function getFallbackDidId(config: Configuration): Promise<string | undefined> {
+  if (config.didNumber) return undefined;
+  try {
+    const dids = await getCallFeed(config, "dids/", 5 * 60_000);
+    const active = dids.filter((did) => did.is_active !== false);
+    const hasDefault = active.some((did) => did.is_default === true);
+    const only = !hasDefault && active.length === 1 ? agentIdSchema.safeParse(active[0]?.id) : undefined;
+    const didId = only?.success ? only.data : undefined;
+    console.info("[9ance] Caller number lookup.", { activeCount: active.length, hasDefault, usingOnlyNumber: Boolean(didId) });
+    return didId;
+  } catch {
+    // The caller number is best effort; 9ance still decides whether to accept the call.
+    console.warn("[9ance] Could not read caller numbers.");
+    return undefined;
+  }
+}
+
 export async function findNineanceCall(
   config: Configuration,
   externalCallId: string,
   providerCallId?: string,
-  call?: { number: string; createdAt: Date },
+  customerNumber?: string,
 ) {
   const matches = (row: Record<string, unknown>) =>
     row.id === externalCallId ||
@@ -161,11 +185,11 @@ export async function findNineanceCall(
   if (history) return history;
   if (results.some((result) => result.status === "rejected")) throw new Error("9ance call feed unavailable");
   // The account has more calls than one history page holds, so also ask for
-  // this customer's recent calls using 9ance's documented filters.
+  // this customer's calls. No `since` filter: it could drop records that do not
+  // have a start time yet.
   let phoneSearchCount: number | null = null;
-  if (call) {
-    const since = new Date(new Date(call.createdAt).getTime() - 24 * 60 * 60_000).toISOString();
-    const query = new URLSearchParams({ phone: call.number.slice(-10), since, page: "1", page_size: "100", sync: "1" });
+  if (customerNumber) {
+    const query = new URLSearchParams({ phone: customerNumber.slice(-10), page: "1", page_size: "100", sync: "1" });
     const rows = await getCallFeed(config, `calls/?${query}`, 10_000);
     const found = rows.find(matches);
     if (found) return found;
