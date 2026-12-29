@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import jwt from "jsonwebtoken";
+import axios from "axios";
 process.env.MONGO_URI = "mongodb://127.0.0.1/isolated-browser-calls-test";
 process.env.JWT_SECRET = "isolated-browser-calls-test-secret";
 process.env.NINEANCE_ACCESS_TOKEN = "test-only-provider-token";
@@ -35,6 +36,7 @@ async function setup(t) {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const headers = { Authorization: `Bearer ${jwt.sign({ sub: uid }, process.env.JWT_SECRET)}`, "Content-Type": "application/json" };
   state.put = async (id, body, auth = headers) => (await fetch(`http://127.0.0.1:${server.address().port}/dialer/browser-calls/${id}`, { method: "PUT", headers: auth, body: JSON.stringify(body) })).status;
+  state.ready = async () => (await fetch(`http://127.0.0.1:${server.address().port}/dialer/agent-ready`, { method: "POST", headers })).status;
   state.log = (id) => state.logs.get(`browser:${uid}:${id}`);
   return state;
 }
@@ -87,4 +89,36 @@ test("browser calls enforce sign-in, line assignment, lead access and valid inpu
   s.assigned = true; s.lead.phone = "+919876543210";
   assert.equal(await s.put(id, { ...started, leadId }), 200);
   assert.equal(s.log(id).lead, leadId);
+});
+
+test("a connected browser line is marked ready at 9ance for incoming calls", async (t) => {
+  const s = await setup(t), requests = [];
+  let status = 200;
+  t.mock.method(axios, "post", async (url, body) => { requests.push([url, body]); return { status, data: {} }; });
+  assert.equal(await s.ready(), 200);
+  assert.deepEqual(requests, [[`https://crmapi.9ance.com/api/telephony/agents/${agent}/status/`, { status: "ready" }]]);
+  status = 403;
+  assert.equal(await s.ready(), 502);
+  s.assigned = false;
+  assert.equal(await s.ready(), 403);
+  assert.equal(requests.length, 2);
+});
+
+test("incoming calls are saved from the customer, linked to an accessible lead, and never rejected over the number", async (t) => {
+  const s = await setup(t), id = crypto.randomUUID();
+  s.lead = { _id: leadId, branch, phone: "9876543210" };
+  assert.equal(await s.put(id, { direction: "inbound", status: "answered", number: "+919876543210" }), 200);
+  assert.equal(await s.put(id, { direction: "inbound", status: "ended", number: "+919876543210", talkSeconds: 12 }), 200);
+  const log = s.log(id);
+  assert.equal(log.direction, "inbound"); assert.equal(log.fromNumber, "9876543210");
+  assert.equal(log.lead, leadId); assert.equal(log.callStatus, "ended"); assert.equal(log.duration, 12);
+  assert(s.leadFilter.phone.$in.includes("9876543210"));
+  assert.equal(String(s.leadFilter.assignedTo), uid);
+  for (const [number, saved] of [["anonymous", ""], ["", ""], ["01141234567", "1141234567"], ["1860", "1860"]]) {
+    s.lead = null;
+    const other = crypto.randomUUID();
+    assert.equal(await s.put(other, { direction: "inbound", status: "missed", number }), 200);
+    assert.equal(s.log(other).fromNumber, saved);
+    assert.equal(s.log(other).callStatus, "missed");
+  }
 });

@@ -109,9 +109,25 @@ export async function startTelephonyCall(user: AuthenticatedUser, body: unknown)
   return replay(acceptedLog);
 }
 
+/** 9ance routes incoming calls only to agents it considers ready. */
+export async function markBrowserAgentReady(userId: string) {
+  const config = await getNineanceConfiguration(userId);
+  if (!config?.agentId) throw new AppError("Your 9ance agent mapping or calling access is missing. Contact Head or Admin.", 403, "NINEANCE_AGENT_DISABLED");
+  try { await setNineanceAgentReady(config, config.agentId); }
+  catch { throw new AppError("9ance did not mark your line as available for incoming calls.", 502, "NINEANCE_AGENT_STATUS_FAILED"); }
+}
+
 const FINAL_STATUSES: ICallLog["callStatus"][] = ["ended", "missed", "rejected", "failed"];
+/** Callers can hide their number or use formats we cannot dial, so never reject a call over it. */
+async function resolveIncomingCaller(user: AuthenticatedUser, raw: string) {
+  const number = raw.replace(/\D/g, "").replace(/^(?:91|0)(?=\d{10}$)/, "");
+  const lead = /^\d{10}$/.test(number)
+    ? await Lead.findOne({ phone: { $in: [number, `91${number}`, `+91${number}`, `0${number}`] }, isDeleted: false, ...operationsScope(user) }).sort({ updatedAt: -1 }).lean()
+    : null;
+  return { lead, number };
+}
 /**
- * Records a call the browser placed itself over SIP. Each report carries the whole
+ * Records a call the browser placed or received itself over SIP. Each report carries the whole
  * call, so a lost or late one is harmless: the first creates the log, and a
  * finished call is never reopened or changed.
  */
@@ -130,11 +146,12 @@ export async function saveBrowserCall(user: AuthenticatedUser, rawRequestId: unk
     ...(final && input.sipCode && { requestErrorCode: `SIP_${input.sipCode}` }),
   };
   if (!await CallLog.exists({ callId })) {
-    const { lead, number } = await resolveDestination(user, input);
+    const inbound = input.direction === "inbound";
+    const { lead, number } = inbound ? await resolveIncomingCaller(user, input.number) : await resolveDestination(user, input);
     const nineance = await getNineanceConfiguration(user.id);
     if (!nineance?.agentId) throw new AppError("Your 9ance agent mapping or calling access is missing. Contact Head or Admin.", 403, "NINEANCE_AGENT_DISABLED");
     try {
-      await CallLog.create({ callId, caller: user.id, lead: lead?._id, branch: lead?.branch || user.branches[0], provider: "9ance", fromNumber: nineance.didNumber || "", toNumber: number, ...change });
+      await CallLog.create({ callId, caller: user.id, lead: lead?._id, branch: lead?.branch || user.branches[0], provider: "9ance", direction: input.direction, fromNumber: inbound ? number : nineance.didNumber || "", toNumber: inbound ? nineance.didNumber || "" : number, ...change });
       return { requestId };
     } catch (error) { if (!duplicateKey(error)) throw error; }
   }
