@@ -53,7 +53,8 @@ export const getCurrentLiveCall: RequestHandler = async (req, res, next) => {
       tracking = "confirmed";
     } else {
       try {
-        const record = await findNineanceCall(config, log.externalCallId, log.providerCallId);
+        const record = await findNineanceCall(config, log.externalCallId, log.providerCallId,
+          { number: log.toNumber, createdAt: log.createdAt });
         if (record) {
           const change = getNineanceStatusUpdate(record, log.answeredAt);
           if (change.callStatus === "started" && log.callStatus === "answered") delete change.callStatus;

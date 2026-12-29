@@ -137,3 +137,20 @@ test("call status mapping distinguishes ringing, answered, rejected and complete
   assert.equal(getNineanceStatusUpdate({ status: "no_answer" }).callStatus, "missed");
   assert.equal(getNineanceStatusUpdate({ status: "failed" }).callStatus, "failed");
 });
+
+test("findNineanceCall searches by phone when the call is not on the first history page", async (t) => {
+  const urls = [];
+  t.mock.method(axios, "get", async (url) => {
+    urls.push(url);
+    return { data: { results: url.includes("phone=") ? [{ id: "wanted", status: "no_answer" }] : [{ id: "other" }] } };
+  });
+  const record = await findNineanceCall(
+    { ...config, token: "feed-phone-search" }, "wanted", undefined,
+    { number: "9876543210", createdAt: new Date("2026-12-29T10:00:00Z") },
+  );
+  assert.equal(record.status, "no_answer");
+  const query = new URL(urls.at(-1)).searchParams;
+  assert.equal(query.get("phone"), "9876543210");
+  assert.equal(query.get("since"), "2026-12-28T10:00:00.000Z");
+  assert.equal(query.get("sync"), "1");
+});
