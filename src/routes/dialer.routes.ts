@@ -3,7 +3,7 @@ import { authenticate } from "../middleware/auth.middleware.js";
 import { authorize } from "../middleware/authorize.middleware.js";
 import { PERMISSIONS } from "../constants/permissions.js";
 import { getLeadCallHistoryController, getCallLogs, getCallLogById, proxyRecordingAudio } from "../controllers/dialerController.js";
-import { getSession, clickToCall } from "../controllers/telephony.controller.js";
+import { getSession, clickToCall, putBrowserCall } from "../controllers/telephony.controller.js";
 import { getCurrentLiveCall } from "../controllers/liveCall.controller.js";
 import { getNineanceDiagnosticsController } from "../controllers/nineanceDiagnostics.controller.js";
 import { getBrowserPhoneController } from "../controllers/browserPhone.controller.js";
@@ -26,6 +26,7 @@ router.get("/browser-phone", authorize(PERMISSIONS.CALL_INITIATE), getBrowserPho
 router.get("/diagnostics", authorize(PERMISSIONS.CALL_INITIATE), getNineanceDiagnosticsController);
 router.get("/live-call", authorize(PERMISSIONS.CALL_INITIATE), getCurrentLiveCall);
 router.post("/click-to-call", authorize(PERMISSIONS.CALL_INITIATE), clickToCall);
+router.put("/browser-calls/:requestId", authorize(PERMISSIONS.CALL_INITIATE), putBrowserCall);
 router.get("/lead/:leadId", authorize(PERMISSIONS.CALL_LOG_VIEW), getLeadCallHistoryController);
 router.get("/logs", authorize(PERMISSIONS.CALL_LOG_VIEW), getCallLogs);
 router.get("/logs/:id", authorize(PERMISSIONS.CALL_LOG_VIEW), getCallLogById);
